@@ -809,7 +809,6 @@ class GeoDataArray(GeoBase):
         *,
         max_cells: int = 5,
         max_iter: int = 5,
-        nan_mask: xr.DataArray | None = None,
     ) -> xr.DataArray:
         """
         Fill short, bounded NaN gaps along two dimensions.
@@ -833,10 +832,6 @@ class GeoDataArray(GeoBase):
             interpolation.
         max_iter : int, default=5
             Maximum number of interpolation passes.
-        nan_mask : xarray.DataArray, optional
-            Boolean mask identifying cells that must remain NaN. The mask may
-            contain only ``(y, x)`` dimensions or additional dimensions
-            broadcastable against ``da``.
 
 
         Returns

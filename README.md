@@ -105,9 +105,15 @@ The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`
 
 | Module | Contents |
 | --- | --- |
-| [`viz/plot.py`](viz/plot.py) | `GeoPlot`, `FacetedPlot`, `Adder`, `Animate`, `geoplot`, `animate`, `colorbar`, `theme` |
-| [`viz/primitives.py`](viz/primitives.py) | stateless drawing functions (`plot_field`, `plot_quiver`, `plot_significance`) and helpers |
-| [`viz/options.py`](viz/options.py) | option dataclasses, `set_options`, `resolve_options` |
+| [`viz/plot.py`](viz/plot.py) | public facade: re-exports every name below |
+| [`viz/geoplot.py`](viz/geoplot.py) | `GeoPlot` and `geoplot` |
+| [`viz/animate.py`](viz/animate.py) | `Animate` and `animate` |
+| [`viz/options.py`](viz/options.py) | `Option`, `Layer` and the option groups (`Hillshade`, `ContourLabels`, `MapTicks`, `ColorbarStyle`, `MapFeatures`) |
+| [`viz/theme.py`](viz/theme.py) | `Theme`, `MapTheme` presets, `set_options`, `get_options`, interactive backend |
+| [`viz/draw.py`](viz/draw.py) | `plot_field`, `Field` layer, hillshading, projection, figure and facet layout, map ticks and features |
+| [`viz/overlays.py`](viz/overlays.py) | `VectorField`, `Significance`, `GridBoundary` layers and their drawing functions |
+| [`viz/colorbar.py`](viz/colorbar.py) | `colorbar` and color-mapping parameters |
+| [`viz/utils.py`](viz/utils.py) | input normalization and small shared helpers |
 | [`viz/cmaps.py`](viz/cmaps.py) | IPCC, Matplotlib and cmocean palettes |
 
 ## Geospatial and statistical tools

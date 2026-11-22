@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import matplotlib.pyplot as plt
 import xarray as xr
 
 from ..core import climtools, xnpy
@@ -23,15 +24,16 @@ if TYPE_CHECKING:
     from matplotlib.colors import LinearSegmentedColormap, ListedColormap, Normalize
     from matplotlib.contour import QuadContourSet
 
-    from ..viz.layers import Significance, VectorField
-    from ..viz.options import (
+    from ..viz.plot import (
         ColorbarStyle,
         ContourLabels,
+        GeoPlot,
         Hillshade,
         MapFeatures,
         MapTicks,
+        Significance,
+        VectorField,
     )
-    from ..viz.plot import GeoPlot
 
 __all__ = [
     "GeoDataArray",
@@ -390,8 +392,8 @@ class GeoDataArray(GeoBase):
         features: MapFeatures | None = None,
         map_ticks: bool | MapTicks | None = None,
         cbar_ticks: bool | None = None,
-        significance: Significance | None = None,
-        vectors: VectorField | None = None,
+        significance: Significance | xr.DataArray | None = None,
+        vectors: VectorField | tuple[xr.DataArray, xr.DataArray] | None = None,
         clabel: bool | ContourLabels = False,
         hillshade: bool | Hillshade = False,
         cyclic: bool = False,
@@ -456,12 +458,14 @@ class GeoDataArray(GeoBase):
         cbar_ticks : bool, optional
             Show colorbar tick marks. ``None`` inherits the theme, which hides them
             for ``default`` and ``ncl``.
-        significance : Significance, optional
-            Pointwise p-values (``pvalues``) drawn as significance markers.
-            Marker styling fields are documented on :class:`Significance`.
-        vectors : VectorField, optional
-            Vector components ``u`` and ``v`` drawn as a quiver layer.
-            Arrow styling fields are documented on :class:`VectorField`.
+        significance : Significance or DataArray, optional
+            Pointwise p-values drawn as significance markers. A bare
+            :class:`xarray.DataArray` uses the :class:`Significance` defaults;
+            styling fields are documented on :class:`Significance`.
+        vectors : VectorField or (u, v) tuple, optional
+            Vector components drawn as a quiver layer. A ``(u, v)`` tuple uses
+            the :class:`VectorField` defaults; styling fields are documented on
+            :class:`VectorField`.
         clabel : bool or ContourLabels, default False
             Label line contours. Line contours are always labelled.
             Label fields are documented on :class:`ContourLabels`.
@@ -538,8 +542,8 @@ class GeoDataArray(GeoBase):
         features: MapFeatures | None = None,
         map_ticks: bool | MapTicks | None = None,
         cbar_ticks: bool | None = None,
-        significance: Significance | None = None,
-        vectors: VectorField | None = None,
+        significance: Significance | xr.DataArray | None = None,
+        vectors: VectorField | tuple[xr.DataArray, xr.DataArray] | None = None,
         clabel: bool | ContourLabels = False,
         hillshade: bool | Hillshade = False,
         cyclic: bool = False,
@@ -612,15 +616,17 @@ class GeoDataArray(GeoBase):
         cbar_ticks : bool, optional
             Show colorbar tick marks. ``None`` inherits the theme, which hides them
             for ``default`` and ``ncl``.
-        significance : Significance, optional
-            Pointwise p-values (``pvalues``) drawn as significance markers or
-            hatching. ``pvalues`` must contain the animation dimension and is
-            selected per frame. Styling fields are documented on
-            :class:`Significance`.
-        vectors : VectorField, optional
-            Vector components ``u`` and ``v`` drawn as a quiver layer. Both must contain the animation dimension and are selected per frame.
-            Arrow styling fields are documented on :class:`VectorField`. With
-            ``cmap`` set, the default magnitude limits span the whole animation.
+        significance : Significance or DataArray, optional
+            Pointwise p-values drawn as significance markers or hatching. They
+            must contain the animation dimension and are selected per frame. A
+            bare :class:`xarray.DataArray` uses the :class:`Significance`
+            defaults; styling fields are documented on :class:`Significance`.
+        vectors : VectorField or (u, v) tuple, optional
+            Vector components drawn as a quiver layer. Both must contain the
+            animation dimension and are selected per frame. A ``(u, v)`` tuple
+            uses the :class:`VectorField` defaults; styling fields are
+            documented on :class:`VectorField`. With ``cmap`` set, the default
+            magnitude limits span the whole animation.
         clabel : bool or ContourLabels, default False
             Label line contours. Line contours are always labelled.
             Label fields are documented on :class:`ContourLabels`.
@@ -713,8 +719,9 @@ class GeoDataArray(GeoBase):
         """
 
         kwargs = xgeo_core_utils.exclude_key("self", dict(locals()))
+        axis = kwargs.pop("ax") or plt.gca()
 
-        return plot.plot_significance(self._obj, **kwargs)
+        return plot.plot_significance(self._obj, axis.figure, axis, **kwargs)
 
     def corr(
         self,
@@ -747,9 +754,14 @@ class GeoDataArray(GeoBase):
 
         """
 
-        kwargs = xgeo_core_utils.exclude_key("self", dict(locals()))
-        kwargs["y"] = kwargs.pop("other")
-        return xgeo_core_calc.corr(self._obj, kwargs)
+        return xgeo_core_calc.corr(
+            self._obj,
+            other,
+            dim=dim,
+            corr_type=corr_type,
+            alternative=alternative,
+            dask_scheduler=dask_scheduler,
+        )
 
     def pvalues(self, other: xr.DataArray, dim: str = "time") -> xr.DataArray:
         """Test the difference in mean between the bound array and ``other``.
@@ -809,6 +821,7 @@ class GeoDataArray(GeoBase):
         *,
         max_cells: int = 5,
         max_iter: int = 5,
+        nan_mask: xr.DataArray | None = None,
     ) -> xr.DataArray:
         """
         Fill short, bounded NaN gaps along two dimensions.
@@ -832,6 +845,10 @@ class GeoDataArray(GeoBase):
             interpolation.
         max_iter : int, default=5
             Maximum number of interpolation passes.
+        nan_mask : xarray.DataArray, optional
+            Boolean mask identifying cells that must remain NaN. The mask may
+            contain only ``(y, x)`` dimensions or additional dimensions
+            broadcastable against ``da``.
 
 
         Returns

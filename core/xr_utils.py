@@ -763,6 +763,7 @@ def fillgaps(
     method: Literal["linear", "cubic", "nearest"] = "linear",
     max_cells: int = 5,
     max_iter: int = 5,
+    nan_mask: xr.DataArray | None = None,
     y: str = "lat",
     x: str = "lon",
 ) -> xr.DataArray:
@@ -783,6 +784,9 @@ def fillgaps(
         interpolation.
     max_iter : int, default=5
         Maximum number of interpolation passes.
+    nan_mask : xarray.DataArray, optional
+        Boolean mask defining cells that must be NaN in the returned
+        array. The mask is applied only after interpolation.
     y : str, default="lat"
         Name of the first interpolation dimension.
     x : str, default="lon"
@@ -818,6 +822,9 @@ def fillgaps(
 
     core_dims = [y, x]
 
+    if nan_mask is not None:
+        da, nan_mask = xr.align(da, nan_mask, join="exact")
+
     result = xr.apply_ufunc(
         _fillgaps_2d,
         da,
@@ -839,6 +846,8 @@ def fillgaps(
 
     result = result.transpose(*da.dims)
 
+    if nan_mask is not None:
+        result = result.where(~nan_mask.astype(bool))
     return result
 
 

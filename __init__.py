@@ -6,11 +6,10 @@ The top level holds only the light shared utilities: ``LockedLogger``,
 
 - ``plot``      Cartopy map plotting. Entry point :func:`xgeo.plot.geoplot`.
                 Standing style defaults: :func:`xgeo.plot.set_options`.
-                The data layers ``VectorField`` and ``Significance`` live here.
-- ``plot_options``  Option groups for ``geoplot`` and ``animate``:
-  ``Hillshade``, ``MapFeatures``, ``MapTicks``, ``ColorbarStyle``,
-  ``ContourLabels`` and ``MapTheme``, used as
-  ``xgeo.plot_options.Hillshade(...)``.
+                The layers ``Field``, ``VectorField``, ``Significance`` and
+                ``GridBoundary``, the option groups ``Hillshade``,
+                ``MapFeatures``, ``MapTicks``, ``ColorbarStyle``,
+                ``ContourLabels`` and ``MapTheme``, and ``Theme`` live here.
 - ``cmaps``     Colormap registry spanning local IPCC tables, matplotlib,
   and cmocean.
 - ``xr_utils``  Geospatial operations on xarray objects: ``regrid``, ``mask``,
@@ -50,7 +49,6 @@ without it.
 
 from __future__ import annotations
 
-import os
 import warnings
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
@@ -78,7 +76,6 @@ if TYPE_CHECKING:
         xr_utils,
     )
     from .viz import cmaps, plot
-    from .viz import options as plot_options
 
 warnings.filterwarnings("ignore")
 warnings.filterwarnings("always", module=r"xgeo\..*")
@@ -95,7 +92,6 @@ __all__ = [
     "nproc",
     "operator",
     "plot",
-    "plot_options",
     "preprocess",
     "stats",
     "xnpy",
@@ -109,7 +105,6 @@ _LAZY_MODULES: dict[str, str] = {
     "grib_io": ".core.grib_io",
     "operator": ".core.operator",
     "plot": ".viz.plot",
-    "plot_options": ".viz.options",
     "preprocess": ".core.preprocess",
     "stats": ".core.stats",
     "xnpy": ".core.xnpy",

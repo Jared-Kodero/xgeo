@@ -147,7 +147,7 @@ class Animate:
         vectors: VectorField | tuple[xr.DataArray, xr.DataArray] | None = None,
         indices: Sequence[int] | np.ndarray | None = None,
         outfile: str | Path | None = None,
-        quality: Literal["low", "medium", "high"] = "medium",
+        dpi: int = 300,
         fps: int = 1,
         parallel: bool = True,
         frame_id: bool = False,
@@ -194,7 +194,7 @@ class Animate:
             self.outfile = Path(outfile)
             self.user_outfile = True
         self.outfile.parent.mkdir(parents=True, exist_ok=True)
-        self.quality = quality
+        self.dpi = dpi
         self.title = title or ""
         self.frame_id = frame_id
         #: Per-frame ``geoplot`` arguments; the field, layers and title are set per frame.
@@ -211,7 +211,7 @@ class Animate:
         pathlib.Path
             Encoded MP4 path.
         """
-        dpi = {"low": 300, "medium": 600, "high": 1200}[self.quality]
+        dpi = self.dpi
         with tempfile.TemporaryDirectory(prefix="geoplot-frames-") as tmp:
             tasks = [
                 (
@@ -351,7 +351,7 @@ def animate(
     cyclic: bool = False,
     indices: Sequence[int] | np.ndarray | None = None,
     outfile: str | Path | None = None,
-    quality: Literal["low", "medium", "high"] = "medium",
+    dpi: int = 300,
     fps: int = 1,
     parallel: bool = True,
     frame_id: bool = True,
@@ -431,8 +431,8 @@ def animate(
         Frame indices.
     outfile : str or pathlib.Path, optional
         Output MP4 path.
-    quality : {"low", "medium", "high"}, default "medium"
-        Frame-resolution preset.
+    dpi : int, default 300
+        Frame-resolution in dots per inch.
     fps : int, default 1
         Frames per second.
     parallel : bool, default True

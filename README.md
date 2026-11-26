@@ -40,7 +40,7 @@ Facets share axis limits. On `PlateCarree` and `Mercator` maps, only the outer p
 
 ### Option groups
 
-Less common settings are frozen dataclasses in `xg.plot_options`. Pass an instance, `None`, or `True` where a default exists (`hillshade=True`, `map_ticks=True`, `clabel=True`). Dictionaries raise `TypeError`.
+Less common settings are frozen dataclasses exported from `xg.plot`. Pass an instance, `None`, or `True` where a default exists (`hillshade=True`, `map_ticks=True`, `clabel=True`). Dictionaries raise `TypeError`.
 
 | Keyword | Class | Controls |
 | --- | --- | --- |
@@ -49,18 +49,18 @@ Less common settings are frozen dataclasses in `xg.plot_options`. Pass an instan
 | `colorbar_style` | `ColorbarStyle` | thickness, padding, tick thinning, formatter |
 | `clabel` | `ContourLabels` | contour label format and placement |
 | `hillshade` | `Hillshade` | sun angle, exaggeration, relief method and opacity |
-| `significance` | `xg.plot.Significance` | stippling or hatching where `pvalues < level` |
-| `vectors` | `xg.plot.VectorField` | quiver arrows, key and magnitude colormap |
+| `significance` | `Significance` | stippling or hatching where `pvalues < level` |
+| `vectors` | `VectorField` | quiver arrows, key and magnitude colormap |
 
-`Significance` and `VectorField` carry data, so they sit in `xg.plot`. All fields are keyword-only and documented in the docstrings.
+`Significance` and `VectorField` also carry data (p-values, vector components). All fields are keyword-only and documented in the docstrings.
 
 Unset fields never override a lower layer. Values resolve in this order, later wins: field defaults, map theme, `set_options`, the plotting call. An explicit `None` is a value that selects the callee default.
 
 ```python
 t2m.xgeo.geoplot(
-    features=xg.plot_options.MapFeatures(states=False, lakes=True),
-    map_ticks=xg.plot_options.MapTicks(xbins=4),
-    colorbar_style=xg.plot_options.ColorbarStyle(thickness=0.03),
+    features=xg.plot.MapFeatures(states=False, lakes=True),
+    map_ticks=xg.plot.MapTicks(xbins=4),
+    colorbar_style=xg.plot.ColorbarStyle(thickness=0.03),
     significance=xg.plot.Significance(pvalues=pval, level=0.05, hatch="///"),
     vectors=xg.plot.VectorField(u=u10, v=v10, subsample=(4, 4)),
 )
@@ -87,7 +87,7 @@ xg.plot.get_options()
 
 ```python
 plot = t2m.xgeo.geoplot(method="pcolormesh")
-plot.add.contour(t2m, levels=5, clabel=xg.plot_options.ContourLabels(fmt="%.0f")).add.grid_boundary()
+plot.add.contour(t2m, levels=5, clabel=xg.plot.ContourLabels(fmt="%.0f")).add.grid_boundary()
 ```
 
 Available: `plot`, `pcolormesh`, `contourf`, `contour`, `imshow`, `scatter`, `quiver`, `significance`, `colorbar`, `grid_boundary`.
@@ -96,10 +96,10 @@ Available: `plot`, `pcolormesh`, `contourf`, `contour`, `imshow`, `scatter`, `qu
 
 ```python
 topo.xgeo.geoplot(hillshade=True, cmap="terrain", robust=True)
-topo.xgeo.geoplot(hillshade=xg.plot_options.Hillshade(azimuth=270, altitude=35, vert_exag=2))
+topo.xgeo.geoplot(hillshade=xg.plot.Hillshade(azimuth=270, altitude=35, vert_exag=2))
 ```
 
-The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`, degree grids are converted to metres and the elevation is assumed to be in metres. Other grids fall back to unit spacing, so pass `spacing=(dx, dy)` for correct shading. `compute_hillshade` and `hillshade_spacing` in `xgeo.viz.primitives` give the array directly.
+The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`, degree grids are converted to metres and the elevation is assumed to be in metres. Other grids fall back to unit spacing, so pass `spacing=(dx, dy)` for correct shading. `compute_hillshade` and `hillshade_spacing` in `xgeo.viz.draw` give the array directly.
 
 ### Layout
 
@@ -152,5 +152,6 @@ Serial NetCDF I/O uses Xarray directly (`ds.to_netcdf(...)`). For parallel I/O u
 | `xgeo.xnpy` | memory-mapped storage (`save`, `open_dataset`, `open_dataframe`, `load_array`) |
 | `xgeo.preprocess` | ERA5, IMERG, CMORPH and GPCP preprocessing |
 | `xgeo.grib_io` | GRIB input and output |
+| `xgeo.core.classify_precip` | convective and stratiform precipitation separation from `pr` and `max_refl` on a regular `lat`/`lon` grid (Steiner et al. 1995; Zhang et al. 2024); import directly, not lazily exported |
 
 Distributed under the [MIT License](LICENSE).

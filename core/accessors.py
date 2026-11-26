@@ -549,7 +549,7 @@ class GeoDataArray(GeoBase):
         cyclic: bool = False,
         indices: tuple[int, ...] | list[int] | np.ndarray[Any, Any] | None = None,
         outfile: Path | str | None = None,
-        quality: Literal["low", "medium", "high"] = "medium",
+        dpi: int = 300,
         fps: int = 1,
         parallel: bool = True,
         frame_id: bool = True,
@@ -642,8 +642,8 @@ class GeoDataArray(GeoBase):
             Positional frame indices along ``dim``.
         outfile : str or pathlib.Path, optional
             MP4 output path.
-        quality : {"low", "medium", "high"}, default "medium"
-            Frame-resolution preset.
+        dpi : int, default 300
+            Frame-resolution in dots per inch.
         fps : int, default 1
             Frames per second.
         parallel : bool, default True

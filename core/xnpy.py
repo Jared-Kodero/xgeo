@@ -68,6 +68,7 @@ def load_array(
     """
     obj = open_xnpy(path, mmap_mode=mmap_mode)
     if not isinstance(obj, np.ndarray):
+        del obj
         raise TypeError(f"Store {path} does not hold an ndarray.")
     return obj
 
@@ -105,6 +106,7 @@ def open_dataframe(
     """
     obj = open_xnpy(path, variables=variables, mmap_mode=mmap_mode)
     if not isinstance(obj, pd.DataFrame | pd.Series):
+        del obj
         raise TypeError(f"Store {path} does not hold a DataFrame or Series.")
     return obj
 
@@ -138,6 +140,7 @@ def open_dataset(
     """
     obj = open_xnpy(path, variables=variables, mmap_mode=mmap_mode)
     if not isinstance(obj, xr.Dataset | xr.DataArray):
+        del obj
         raise TypeError(f"Store {path} does not hold a Dataset or DataArray")
 
     # if instance is DataArray convert to Dataset

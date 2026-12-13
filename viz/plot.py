@@ -25,6 +25,7 @@ from .overlays import (
     plot_quiver,
     plot_significance,
 )
+from .plot3d import plot3d
 from .theme import MapTheme, Theme, get_options, set_options, set_preview_quality
 
 __all__ = [
@@ -47,6 +48,7 @@ __all__ = [
     "create_figure",
     "geoplot",
     "get_options",
+    "plot3d",
     "plot_quiver",
     "plot_significance",
     "resolve_cmap_params",

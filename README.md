@@ -116,6 +116,56 @@ The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`
 | [`viz/utils.py`](viz/utils.py) | input normalization and small shared helpers |
 | [`viz/cmaps.py`](viz/cmaps.py) | IPCC, Matplotlib and cmocean palettes |
 
+### 3D plots and storm structure
+
+`xg.plot.plot3d(da, mapping, kind)` draws with Matplotlib 3D and returns `(fig, ax, artist)`, so the axes stay fully editable. `kind="volume"` renders a translucent volume whose opacity grows with the strength of the value.
+
+```python
+fig, ax, _ = xg.plot.plot3d(
+    w, {"x": "lon", "y": "lat", "z": "level", "c": w.name}, "volume",
+    alpha=(0.15, 0.85), opacity=0.7, s=6, upsample=2,
+    threshold=[
+        xg.plot.Threshold("high", lo=0.3, cmap="Reds", vmin=0),
+        xg.plot.Threshold("low", hi=-0.3, cmap="Blues_r", vmax=0),
+    ],
+)
+```
+
+`kind="isosurface"` draws surfaces of constant value, for example a vortex, updraft or reflectivity boundary, with `levels` or the bounds of each `Threshold`.
+
+```python
+xg.plot.plot3d(dbz, {"x": "x", "y": "y", "z": "z", "c": dbz.name}, "isosurface",
+               levels=[20, 40, 55], cmap="turbo", vmin=0, vmax=70)
+```
+
+Sparse data can be interpolated before plotting, with the step given in the units of each coordinate:
+
+```python
+xg.plot.plot3d(w, mapping, "scatter", threshold=groups,
+               interpolate=True, interp_step=(0.05, 0.05, 25))  # lon, lat, hPa
+```
+
+`kind="particles"` renders a cloud-like body with self-shadowing. Each range may name its own variable, such as cloud water and rain water. `shadow=0` turns the shading off.
+
+```python
+layers = [Threshold("cloud", lo=1e-4, cmap="Greys"), Threshold("rain", c="qr", lo=1e-3, cmap="Blues")]
+xg.plot.plot3d(qc, mapping, "particles", threshold=layers)  # qr is a coordinate of qc
+```
+
+`threshold` is a list of `xg.plot.Threshold`. Each has a `name` and keeps `lo <= value < hi` of the variable mapped to `c`; ranges work for any variable.
+
+The camera is set with `view=(elev, azim, roll)`, `zoom` and `proj_type`, or later with `ax.view_init`. In Jupyter, `interactive=True` (needs `ipympl`) lets you rotate the figure with the mouse.
+
+`xg.plot.animate3d` renders the same plot to an MP4 (needs `ffmpeg`), with color and axis limits fixed across frames.
+
+```python
+xg.plot.animate3d(
+    w_time, {"x": "lon", "y": "lat", "z": "level", "c": w_time.name}, "volume",
+    dim="time", spin=60, fps=4, outfile="storm.mp4",
+    threshold=groups,
+)
+```
+
 ## Geospatial and statistical tools
 
 ```python

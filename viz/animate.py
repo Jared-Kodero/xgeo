@@ -203,6 +203,35 @@ class Animate:
         self.map_options = get_options()
         self.run()
 
+    #: Function that renders one frame and the ffmpeg filter applied to the frames.
+    frame_function = staticmethod(plot_animation_frame)
+    video_filter = "scale=1920:1080, pad=iw+mod(iw\\,2):ih+mod(ih\\,2), format=yuv420p"
+
+    def _frame_tasks(self, directory: Path) -> list[tuple]:
+        """Return the arguments of ``frame_function`` for every frame."""
+        return [
+            (
+                frame_number,
+                self.data[self.dim][index].values,
+                self.dim,
+                self.title,
+                self.dpi,
+                directory,
+                self.data.isel({self.dim: index}),
+                None
+                if self.vectors is None
+                else self.vectors.isel(**{self.dim: index}),
+                None
+                if self.significance is None
+                else self.significance.isel(**{self.dim: index}),
+                self.frame_id,
+                len(self.indices),
+                self.options,
+                self.map_options,
+            )
+            for frame_number, index in enumerate(self.indices)
+        ]
+
     def run(self) -> Path:
         """Render all frames and encode the animation.
 
@@ -211,34 +240,12 @@ class Animate:
         pathlib.Path
             Encoded MP4 path.
         """
-        dpi = self.dpi
         with tempfile.TemporaryDirectory(prefix="geoplot-frames-") as tmp:
-            tasks = [
-                (
-                    frame_number,
-                    self.data[self.dim][index].values,
-                    self.dim,
-                    self.title,
-                    dpi,
-                    Path(tmp),
-                    self.data.isel({self.dim: index}),
-                    None
-                    if self.vectors is None
-                    else self.vectors.isel(**{self.dim: index}),
-                    None
-                    if self.significance is None
-                    else self.significance.isel(**{self.dim: index}),
-                    self.frame_id,
-                    len(self.indices),
-                    self.options,
-                    self.map_options,
-                )
-                for frame_number, index in enumerate(self.indices)
-            ]
+            tasks = self._frame_tasks(Path(tmp))
             workers = max(1, min(len(tasks), max(1, nproc // 2)))
             with ProgressBar():
                 dask.compute(
-                    *(dask.delayed(plot_animation_frame)(*task) for task in tasks),
+                    *(dask.delayed(self.frame_function)(*task) for task in tasks),
                     scheduler="processes"
                     if self.parallel and len(tasks) > 1
                     else "synchronous",
@@ -253,7 +260,7 @@ class Animate:
                     "-i",
                     f"{tmp}/%06d.png",
                     "-vf",
-                    "scale=1920:1080, pad=iw+mod(iw\\,2):ih+mod(ih\\,2), format=yuv420p",
+                    self.video_filter,
                     "-c:v",
                     "libx264",
                     "-preset",

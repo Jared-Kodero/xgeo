@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import KW_ONLY, dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 import xarray as xr
 
 if TYPE_CHECKING:
-    from matplotlib.colors import Colormap
+    from matplotlib.colors import Colormap, Normalize
 
     from .geoplot import GeoPlot
 
@@ -584,3 +584,83 @@ class MapFeatures(Option):
             "zorder": self.get("grid_bounds_zorder"),
         }
         return {name: value for name, value in names.items() if value is not None}
+
+
+@dataclass(frozen=True, slots=True)
+class Threshold:
+    """One value range of ``plot3d``, drawn with its own style.
+
+    ``threshold`` of :func:`~xgeo.viz.plot3d.plot3d` is a list of these. A
+    point belongs to the range when ``lo <= value < hi``, where the value is
+    the variable mapped to ``"c"``. Ranges must not overlap, and values outside
+    all of them are not drawn. Fields left as ``None`` fall back to the
+    ``plot3d`` arguments.
+
+    Parameters
+    ----------
+    name : str
+        Unique label, used for the colorbar and as the key of the artist.
+    lo, hi : float, optional
+        Lower (inclusive) and upper (exclusive) bound; ``None`` is open.
+    cmap : str or matplotlib.colors.Colormap, optional
+        Colormap of the range.
+    vmin, vmax, center : float, optional
+        Color limits and midpoint. Unset limits fall back to the bounds, then
+        to the data.
+    norm : matplotlib.colors.Normalize, optional
+        Explicit normalization.
+    alpha : float or (float, float), optional
+        Opacity. For ``volume``, ``(weakest, strongest)`` or one fixed value.
+    opacity : float, optional
+        ``volume`` only: multiplier in [0, 1] on the opacity.
+    gamma : float, optional
+        ``volume`` only: above 1 makes weak values fainter.
+    levels : int or sequence of float, optional
+        ``contourf`` only: contour levels of the range.
+    c : str, optional
+        ``particles`` only: name of a coordinate of ``da`` that this range
+        draws instead of the variable mapped to ``"c"``, for example rain water
+        beside cloud water.
+    kwargs : mapping, optional
+        Other arguments of the Matplotlib call for this range, for example
+        ``{"marker": "^"}``. Not used by ``surface`` or ``volume``.
+
+    Examples
+    --------
+    >>> [Threshold("low", hi=-1, cmap="Blues_r"), Threshold("high", lo=1, cmap="Reds")]
+    """
+
+    name: str
+    _: KW_ONLY
+    lo: float | None = None
+    hi: float | None = None
+    cmap: str | Colormap | None = None
+    vmin: float | None = None
+    vmax: float | None = None
+    center: float | None = None
+    norm: Normalize | None = None
+    alpha: float | tuple[float, float] | None = None
+    opacity: float | None = None
+    gamma: float | None = None
+    levels: int | Sequence[float] | None = None
+    kwargs: Mapping[str, Any] | None = None
+    c: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name:
+            raise ValueError("a threshold needs a non-empty name")
+        if self.lo is not None and self.hi is not None and not self.lo < self.hi:
+            raise ValueError(f"threshold {self.name!r} needs lo < hi")
+        reserved = {f.name for f in fields(self)} & set(self.kwargs or {})
+        if reserved:
+            raise ValueError(f"set {sorted(reserved)} as fields, not in kwargs")
+
+    def options(self) -> dict[str, Any]:
+        """Return the range and the set options as one flat mapping."""
+        given = {
+            f.name: value
+            for f in fields(self)
+            if f.name not in ("name", "_", "lo", "hi", "kwargs")
+            and (value := getattr(self, f.name)) is not None
+        }
+        return {"range": (self.lo, self.hi), **given, **(self.kwargs or {})}

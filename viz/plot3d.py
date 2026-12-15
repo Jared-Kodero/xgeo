@@ -35,10 +35,6 @@ THRESHOLD_KINDS = (
     "particles",
 )
 GROUP_COLOR_KEYS = ("cmap", "alpha", "vmin", "vmax", "center", "norm")
-PRESSURE_UNITS = {
-    "pa", "hpa", "kpa", "mb", "mbar", "millibar", "millibars",
-    "pascal", "pascals", "hectopascal", "hectopascals", "bar", "atm",
-}
 
 
 class NothingToDraw(ValueError):
@@ -85,17 +81,7 @@ def get_variable(
     raise KeyError(f"{name!r} is not a variable, coordinate or dimension of da")
 
 
-def points_down(z: xr.DataArray) -> bool:
-    """Whether z increases downward, by the CF "positive" attribute or pressure units."""
-    positive = str(z.attrs.get("positive", "")).lower()
-    if positive:
-        return positive == "down"
-    return str(z.attrs.get("units", "")).lower() in PRESSURE_UNITS
-
-
-def infer_defaults(
-    da: xr.DataArray | xr.Dataset, mapping: dict, options: dict
-) -> dict:
+def infer_defaults(da: xr.DataArray | xr.Dataset, mapping: dict, options: dict) -> dict:
     """Fill unset center, cmap and invert_z of plot3d options from the data.
 
     Color is centered at zero when "c" spans zero and no limits are set, with a
@@ -118,8 +104,6 @@ def infer_defaults(
     if options.get("cmap") is None:
         centered = options.get("center") is not None
         options["cmap"] = "coolwarm" if centered else "viridis"
-    if options.get("invert_z") is None:
-        options["invert_z"] = points_down(get_variable(da, mapping["z"]))
     return options
 
 
@@ -171,7 +155,7 @@ def interpolate_data(da, mapping, data, step):
 
 
 def plot3d(
-    da: xr.DataArray | xr.Dataset,
+    data: xr.DataArray | xr.Dataset,
     mapping: dict,
     kind: str = "particles",
     *,
@@ -196,16 +180,16 @@ def plot3d(
 
     Parameters
     ----------
-    da : xarray.DataArray or xarray.Dataset
+    data : xarray.DataArray or xarray.Dataset
         Subset or mask before calling (da.sel, da.isel, da.where). With a
         Dataset, mapping may name any of its variables, so each key can show
         a different one.
         Points that are NaN in any mapped array are dropped (scatter,
         trisurf, quiver); NaN "c" cells are left empty (voxels, contourf).
-        da.where masks the data only, not the coordinates, so it has an
-        effect only if da.name is in mapping.
+        data.where masks the data only, not the coordinates, so it has an
+        effect only if data.name is in mapping.
     mapping : dict
-        Names of da (da.name), its variables, coordinates or dimensions; a
+        Names of data (data.name), its variables, coordinates or dimensions; a
         tuple of names, such as ("u", "v", "w"), maps their magnitude.
         Required: "x", "y", "z". Optional: "c" (color), "a" (opacity and
         particle density, volume and particles only; with "a", "c" sets only
@@ -326,10 +310,10 @@ def plot3d(
                     raise ValueError(f"surface groups do not accept {sorted(extra)}")
 
     def get(name):
-        return get_variable(da, name)
+        return get_variable(data, name)
 
     inferred = infer_defaults(
-        da,
+        data,
         mapping,
         {
             "center": center,
@@ -345,7 +329,7 @@ def plot3d(
 
     data = {key: get(name).reset_coords(drop=True) for key, name in mapping.items()}
     if interpolate:
-        data = interpolate_data(da, mapping, data, interp_step)
+        data = interpolate_data(data, mapping, data, interp_step)
 
     if ax is None:
         interactive_backend(interactive)
@@ -701,7 +685,7 @@ def plot3d(
     if invert_z and not ax.zaxis_inverted():
         ax.invert_zaxis()
     ax.view_init(*view)
-    set_box(ax, shares_units(da, mapping), zoom)
+    set_box(ax, shares_units(data, mapping), zoom)
     if title:
         ax.set_title(title)
     uses_c = "c" in mapping and kind not in ("line", "wireframe", "trisurf")

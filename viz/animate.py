@@ -251,6 +251,7 @@ class Animate:
                     else "synchronous",
                     num_workers=workers,
                 )
+
             subprocess.run(
                 [
                     "ffmpeg",

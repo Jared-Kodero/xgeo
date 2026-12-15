@@ -20,23 +20,31 @@ def sample_particles(
     """Scatter particles with the density of the gridded weight.
 
     X, Y, Z (coordinates), weight (0 to 1) and colors (RGBA) are given on one 3D
-    grid. Returns the x, y, z and RGBA of the particles, darkened by the material
-    above them. density is the particle count of a full domain at weight 1.
+    grid, which may be stretched or curvilinear. Returns the x, y, z and RGBA of
+    the particles, darkened by the material above them. density is the particle
+    count of a full domain at weight 1.
     """
     rng = np.random.default_rng(0)
     rise = [np.nanmean(g) for g in np.gradient(Z)]
     axis = int(np.argmax(np.abs(rise)))  # the vertical array axis
     top_last = (rise[axis] > 0) != invert_z  # index increases up the screen
-    ordered = np.flip(weight, axis) if top_last else weight
+
+    # Material above each node, as a fraction of the domain height.
+    height = np.abs(np.gradient(Z, axis=axis)) / (np.nanmax(Z) - np.nanmin(Z))
+    layer = np.nan_to_num(weight * height)
+    ordered = np.flip(layer, axis) if top_last else layer
     above = np.cumsum(ordered, axis) - ordered
     if top_last:
         above = np.flip(above, axis)
-    light = 0.45 + 0.55 * np.exp(-12 * shadow * above / weight.shape[axis])
+    light = 0.45 + 0.55 * np.exp(-12 * shadow * above)
 
-    # Cells of a stretched vertical grid hold particles in proportion to depth.
-    depth = np.abs(np.gradient(Z, axis=axis)) / (np.nanmax(Z) - np.nanmin(Z))
-    expected = np.nan_to_num(density * weight * depth * weight.shape[axis])
-    expected /= weight.size
+    # Volume of the cell around each node; boundary cells are half cells.
+    jacobian = np.stack([np.stack(np.gradient(c), -1) for c in (X, Y, Z)], -2)
+    volume = np.abs(np.linalg.det(jacobian))
+    for k in range(volume.ndim):
+        volume[(slice(None),) * k + (0,)] /= 2
+        volume[(slice(None),) * k + (-1,)] /= 2
+    expected = np.nan_to_num(density * weight * volume / np.nansum(volume))
     expected *= min(1.0, MAX_PARTICLES / max(expected.sum(), 1.0))
     nodes = np.repeat(np.arange(weight.size), rng.poisson(expected).ravel())
     index = np.array(np.unravel_index(nodes, weight.shape), dtype=float)

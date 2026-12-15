@@ -11,7 +11,17 @@ from matplotlib.figure import Figure
 
 from .animate import Animate, fmt_anim_title
 from .options import Threshold
-from .plot3d import NothingToDraw, axis_label, make_norm, merge_colorbar, plot3d
+from .plot3d import (
+    NothingToDraw,
+    axis_label,
+    get_variable,
+    infer_defaults,
+    make_norm,
+    merge_colorbar,
+    plot3d,
+    set_box,
+    shares_units,
+)
 
 
 def plot3d_animation_frame(
@@ -34,8 +44,8 @@ def plot3d_animation_frame(
         plot3d(data, ax=ax, colorbar=False, **{**options, "view": view})
     except NothingToDraw:  # a quiet time step keeps its frame, with empty axes
         ax.view_init(*view)
-        ax.set_box_aspect(None, zoom=options.get("zoom", 1))
     ax.set(**axes)
+    set_box(ax, shares_units(data, options["mapping"]), options.get("zoom", 1))
     ax.set_title(**title)
     if bar:
         fig.colorbar(ax=ax, shrink=0.6, pad=0.1, **bar)
@@ -93,7 +103,7 @@ def fix_norm(item: Threshold, values: np.ndarray, options: dict) -> Threshold:
 
 
 def animate3d(
-    da: xr.DataArray,
+    da: xr.DataArray | xr.Dataset,
     mapping: dict,
     kind: str = "particles",
     *,
@@ -130,16 +140,22 @@ def animate3d(
     """
 
     def get(name):
-        return da if name == da.name else da[name]
+        return get_variable(da, name)
+
+    kwargs = infer_defaults(da, mapping, kwargs)
 
     # One set of axis limits and color scales for the whole animation.
     axes = {}
     for key in "xyz":
         array = get(mapping[key])
         limits = (np.nanmin(array.values), np.nanmax(array.values))
-        flip = key == "z" and kwargs.get("invert_z", True)
+        flip = key == "z" and kwargs["invert_z"]
         axes[f"{key}lim"] = limits[::-1] if flip else limits
         axes[f"{key}label"] = axis_label(array, mapping[key])
+
+    if "a" in mapping:
+        values = get(mapping["a"]).values
+        kwargs.setdefault("alim", (np.nanmin(values), np.nanmax(values)))
 
     bar = None
     threshold = kwargs.get("threshold")
@@ -149,7 +165,7 @@ def animate3d(
         label = axis_label(array, mapping["c"])
         items = threshold or [Threshold(label)]
         items = [fix_norm(item, values, kwargs) for item in items]
-        cmap = kwargs.get("cmap", "viridis")
+        cmap = kwargs["cmap"]
         if threshold:
             kwargs["threshold"] = items
             parts = [

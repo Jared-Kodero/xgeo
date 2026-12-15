@@ -35,6 +35,10 @@ THRESHOLD_KINDS = (
     "particles",
 )
 GROUP_COLOR_KEYS = ("cmap", "alpha", "vmin", "vmax", "center", "norm")
+PRESSURE_UNITS = {
+    "pa", "hpa", "kpa", "mb", "mbar", "millibar", "millibars",
+    "pascal", "pascals", "hectopascal", "hectopascals", "bar", "atm",
+}
 
 
 class NothingToDraw(ValueError):
@@ -60,6 +64,77 @@ def axis_label(array, name):
     text = array.attrs.get("long_name", name)
     units = array.attrs.get("units")
     return f"{text} ({units})" if units else text
+
+
+def get_variable(
+    da: xr.DataArray | xr.Dataset, name: str | tuple[str, ...]
+) -> xr.DataArray:
+    """Variable, coordinate or dimension of da; a tuple of names is their magnitude."""
+    if isinstance(name, tuple):
+        parts = [get_variable(da, part) for part in name]
+        return (sum(part**2 for part in parts) ** 0.5).assign_attrs(
+            long_name=f"|({', '.join(name)})|", units=parts[0].attrs.get("units")
+        )
+    if isinstance(da, xr.DataArray):
+        if name == da.name:
+            return da
+    elif name in da.data_vars:
+        return da[name]
+    if name in da.coords or name in da.dims:
+        return da[name]
+    raise KeyError(f"{name!r} is not a variable, coordinate or dimension of da")
+
+
+def points_down(z: xr.DataArray) -> bool:
+    """Whether z increases downward, by the CF "positive" attribute or pressure units."""
+    positive = str(z.attrs.get("positive", "")).lower()
+    if positive:
+        return positive == "down"
+    return str(z.attrs.get("units", "")).lower() in PRESSURE_UNITS
+
+
+def infer_defaults(
+    da: xr.DataArray | xr.Dataset, mapping: dict, options: dict
+) -> dict:
+    """Fill unset center, cmap and invert_z of plot3d options from the data.
+
+    Color is centered at zero when "c" spans zero and no limits are set, with a
+    diverging colormap.
+    """
+    options = dict(options)
+    signed = (
+        "c" in mapping
+        and options.get("center") is None
+        and options.get("norm") is None
+        and options.get("threshold") is None
+        and options.get("vmin") is None
+        and options.get("vmax") is None
+    )
+    if signed:
+        values = get_variable(da, mapping["c"]).values
+        signed = np.nanmin(values) < 0 < np.nanmax(values)
+    if signed:
+        options["center"] = 0.0
+    if options.get("cmap") is None:
+        centered = options.get("center") is not None
+        options["cmap"] = "coolwarm" if centered else "viridis"
+    if options.get("invert_z") is None:
+        options["invert_z"] = points_down(get_variable(da, mapping["z"]))
+    return options
+
+
+def shares_units(da: xr.DataArray | xr.Dataset, mapping: dict) -> bool:
+    """Whether x, y and z have the same, known units."""
+    units = {get_variable(da, mapping[k]).attrs.get("units") for k in "xyz"}
+    return len(units) == 1 and None not in units
+
+
+def set_box(ax: Axes3D, true_scale: bool, zoom: float) -> None:
+    """Scale the box to the axis spans when true_scale, then apply zoom."""
+    spans = [abs(np.diff(get())[0]) for get in (ax.get_xlim, ax.get_ylim, ax.get_zlim)]
+    aspect = spans if true_scale and all(spans) else None
+    if aspect is not None or zoom != 1:
+        ax.set_box_aspect(aspect, zoom=zoom)
 
 
 def merge_colorbar(parts: list) -> tuple[ScalarMappable, list]:
@@ -96,17 +171,17 @@ def interpolate_data(da, mapping, data, step):
 
 
 def plot3d(
-    da: xr.DataArray,
+    da: xr.DataArray | xr.Dataset,
     mapping: dict,
     kind: str = "particles",
     *,
-    cmap: str = "viridis",
+    cmap: str | None = None,
     vmin: float | None = None,
     vmax: float | None = None,
     center: float | None = None,
     norm: Normalize | None = None,
     threshold: list[Threshold] | None = None,
-    invert_z: bool = True,
+    invert_z: bool | None = None,
     interpolate: bool = False,
     interp_step: tuple | None = None,
     colorbar: bool = True,
@@ -121,26 +196,31 @@ def plot3d(
 
     Parameters
     ----------
-    da : xarray.DataArray
-        Subset or mask before calling (da.sel, da.isel, da.where).
+    da : xarray.DataArray or xarray.Dataset
+        Subset or mask before calling (da.sel, da.isel, da.where). With a
+        Dataset, mapping may name any of its variables, so each key can show
+        a different one.
         Points that are NaN in any mapped array are dropped (scatter,
         trisurf, quiver); NaN "c" cells are left empty (voxels, contourf).
         da.where masks the data only, not the coordinates, so it has an
         effect only if da.name is in mapping.
     mapping : dict
-        Names of da (da.name), its coordinates or its dimensions. Required: "x", "y", "z".
-        Optional: "c" (color), "s" (marker size, scatter only; values are
+        Names of da (da.name), its variables, coordinates or dimensions; a
+        tuple of names, such as ("u", "v", "w"), maps their magnitude.
+        Required: "x", "y", "z". Optional: "c" (color), "a" (opacity and
+        particle density, volume and particles only; with "a", "c" sets only
+        the color), "s" (marker size, scatter only; values are
         used directly as points**2), "u", "v", "w" (quiver; da itself or coordinates of da).
     kind : str
-        One of KINDS, default "particles", which needs a 3D "c". "surface" and "wireframe" need 2D x, y, z.
+        One of KINDS, default "particles", which needs a 3D "c" or "a". "surface" and "wireframe" need 2D x, y, z.
         "contourf" stacks horizontal slices; "voxels" needs 1D x, y, z.
         Both require 1D x, y, z and a 3D "c".
         "volume" draws the grid points of "c" with an opacity that grows with
         the strength of each value. "particles" places random particles with the
         density of the interpolated strength, lit from above, for a cloud-like
         body. Strength is the normalized value, reversed for a threshold range
-        that ends at or below zero, or the distance from "center". Both need 3D
-        "c" and accept:
+        that ends at or below zero, or the distance from "center"; with "a" it
+        is the normalized "a" instead. Both need 3D "c" or "a" and accept:
 
         s : float
             Marker size in points**2. Default 8 (volume) or 3.2 (particles).
@@ -151,11 +231,19 @@ def plot3d(
         opacity, gamma : float
             Multiplier on alpha; exponent on the strength (above 1 makes weak
             values fainter). May also be set per Threshold.
+        alim : (lo, hi)
+            Range of "a" mapped to strength 0 to 1, default its data range;
+            values below lo are not drawn.
+        color : color
+            Single color when "c" is not mapped, default black.
         density, shadow : float
             "particles" only: particles per domain volume at full strength, and
             extinction of the light (0 disables shading).
+    cmap : str or Colormap, optional
+        Default "coolwarm" when the color is centered, otherwise "viridis".
     center : float, optional
-        Value at the colormap midpoint (diverging data).
+        Value at the colormap midpoint (diverging data). Default 0 when "c"
+        spans zero, unless norm or threshold is given.
     vmin, vmax, norm : optional
         Fix these to share one color scale across panels.
     threshold : list of Threshold, optional
@@ -167,9 +255,9 @@ def plot3d(
             [Threshold("cold", hi=-1, cmap="Blues_r"),
              Threshold("neutral", lo=-1, hi=1, cmap="Greys", alpha=0.1),
              Threshold("warm", lo=1, cmap="Reds")]
-    invert_z : bool
-        Default True, so that pressure decreases upward. Pass False when z
-        increases upward, for example height or echo top.
+    invert_z : bool, optional
+        Whether z increases downward. By default True when z has
+        positive="down" or pressure units (CF conventions), otherwise False.
     interpolate : bool
         Linearly interpolate the x, y, z dimensions before plotting, for data
         that is too sparse to show structure. It adds no information, and
@@ -183,6 +271,7 @@ def plot3d(
         Camera angles in degrees.
     zoom : float, optional
         Size of the box in the panel; below 1 leaves more room for labels.
+        When x, y and z share units, the box is drawn to true scale.
     interactive : bool
         Switch to the widget backend (ipympl) in Jupyter to rotate with the
         mouse. Switching closes open figures, so it is ignored with "ax".
@@ -202,8 +291,10 @@ def plot3d(
         raise KeyError(f"mapping lacks {sorted(missing)}")
     if kind == "quiver" and not {"u", "v", "w"} <= set(mapping):
         raise KeyError('quiver needs "u", "v", "w" in mapping')
-    if kind in ("contourf", "voxels", "volume", "particles") and "c" not in mapping:
+    if kind in ("contourf", "voxels") and "c" not in mapping:
         raise KeyError(f'{kind} needs "c" in mapping')
+    if kind in ("volume", "particles") and not {"c", "a"} & set(mapping):
+        raise KeyError(f'{kind} needs "c" or "a" in mapping')
     if threshold is not None:
         if len({item.name for item in threshold}) != len(threshold):
             raise ValueError("threshold names must be unique")
@@ -235,11 +326,22 @@ def plot3d(
                     raise ValueError(f"surface groups do not accept {sorted(extra)}")
 
     def get(name):
-        if name == da.name:
-            return da
-        if name in da.coords or name in da.dims:
-            return da[name]
-        raise KeyError(f"{name!r} is not da.name, a coordinate or a dimension of da")
+        return get_variable(da, name)
+
+    inferred = infer_defaults(
+        da,
+        mapping,
+        {
+            "center": center,
+            "vmin": vmin,
+            "vmax": vmax,
+            "norm": norm,
+            "threshold": threshold,
+            "cmap": cmap,
+            "invert_z": invert_z,
+        },
+    )
+    center, cmap, invert_z = (inferred[k] for k in ("center", "cmap", "invert_z"))
 
     data = {key: get(name).reset_coords(drop=True) for key, name in mapping.items()}
     if interpolate:
@@ -446,7 +548,9 @@ def plot3d(
                 )
                 mappable = artist
         elif kind in ("volume", "particles"):
-            X, Y, Z, C = (arrays[k].astype(float) for k in "xyzc")
+            X, Y, Z = (arrays[k].astype(float) for k in "xyz")
+            C = arrays["c"].astype(float) if "c" in arrays else None
+            A = arrays["a"].astype(float) if "a" in arrays else None
             ax.set(
                 xlim=(np.nanmin(X), np.nanmax(X)),
                 ylim=(np.nanmin(Y), np.nanmax(Y)),
@@ -460,14 +564,37 @@ def plot3d(
             opacity = kwargs.pop("opacity", 1.0)
             size = kwargs.pop("s", 8 if kind == "volume" else 3.2)
             sampling = {k: kwargs.pop(k) for k in ("density", "shadow") if k in kwargs}
-            colors = np.zeros((*C.shape, 4))
-            weight = np.zeros(C.shape)
-            for group in split(C):
+            alim = kwargs.pop("alim", (None, None))
+            color = kwargs.pop("color", "k")
+            colors = np.zeros((*X.shape, 4))
+            weight = np.zeros(X.shape)
+            if A is not None:
+                anorm = make_norm(A, *alim)
+                astrength = np.clip(np.nan_to_num(anorm(A).filled(0.0)), 0.0, 1.0)
+            if C is None:
+                groups = [
+                    {
+                        "key": None,
+                        "mask": np.isfinite(A),
+                        "cmap": ListedColormap([color]),
+                        "norm": Normalize(0, 1),
+                        "opts": {},
+                    }
+                ]
+            else:
+                groups = split(C)
+            for group in groups:
                 mask = group["mask"]
                 opts = group["opts"]
-                unit = np.clip(np.ma.filled(group["norm"](C[mask]), 0.0), 0.0, 1.0)
+                if C is None:
+                    unit = np.zeros(mask.sum())
+                else:
+                    unit = np.ma.filled(group["norm"](C[mask]), 0.0)
+                    unit = np.clip(unit, 0.0, 1.0)
                 strength = unit
-                if isinstance(group["norm"], TwoSlopeNorm):
+                if A is not None:
+                    strength = astrength[mask]
+                elif isinstance(group["norm"], TwoSlopeNorm):
                     strength = np.abs(2 * unit - 1)
                 elif threshold is not None:
                     top = threshold[group["key"]]["range"][1]
@@ -479,7 +606,8 @@ def plot3d(
                     alpha = alpha[0] + (alpha[1] - alpha[0]) * weight[mask]
                 colors[mask] = group["cmap"](unit)
                 colors[mask, 3] = opts.get("opacity", opacity) * alpha
-                bars.append((scalar_mappable(group), group["key"]))
+                if C is not None:
+                    bars.append((scalar_mappable(group), group["key"]))
             kwargs.setdefault("linewidths", 0)
             kwargs.setdefault("depthshade", False)
             if kind == "particles":
@@ -573,8 +701,7 @@ def plot3d(
     if invert_z and not ax.zaxis_inverted():
         ax.invert_zaxis()
     ax.view_init(*view)
-    if zoom != 1:
-        ax.set_box_aspect(None, zoom=zoom)
+    set_box(ax, shares_units(da, mapping), zoom)
     if title:
         ax.set_title(title)
     uses_c = "c" in mapping and kind not in ("line", "wireframe", "trisurf")

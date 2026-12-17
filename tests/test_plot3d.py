@@ -1,5 +1,6 @@
 """Run with: python tests/test_plot3d.py"""
 
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -55,6 +56,7 @@ def main() -> None:
             **STYLE,
         )
         assert not np.array_equal(base, mpimg.imread(wind))
+        shutil.copy(wind, "storm.png")
         print("PASS plot3d wind")
 
         a = xg.plot.plot3d(data, MAPPING, tmp / "a.png", view=(25, -60), **STYLE)
@@ -88,6 +90,7 @@ def main() -> None:
         )
         assert out.stat().st_size > 1000
         assert list(video.iterdir()) == [out]
+        shutil.copy(out, "storm.mp4")
         print("PASS animate3d")
 
 

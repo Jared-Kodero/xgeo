@@ -1,5 +1,6 @@
 """Run with: python tests/test_animate.py"""
 
+import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,6 +45,8 @@ def main() -> None:
                 display_inline=False,
             )
             assert frame_count(anim.outfile) == expected
+            if indices is None:
+                shutil.copy(anim.outfile, "t850.mp4")
             print(f"PASS animate indices={indices}")
 
 

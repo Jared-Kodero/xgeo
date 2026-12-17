@@ -31,7 +31,7 @@ t2m = xr.open_dataset("climate.nc")["t2m"]
 
 t2m.xgeo.geoplot(method="contourf", cmap=xg.cmaps.temp_div(), levels=21)
 t2m.xgeo.geoplot(col="time", col_wrap=3)  # facets
-t2m.xgeo.animate(dim="time")
+t2m.xgeo.animate(dim="time", vmin=250, vmax=310)
 ```
 
 `xg.plot.geoplot(t2m, ...)` is the functional form. Common options (`method`, `cmap`, `vmin`, `vmax`, `levels`, `projection`, `colorbar`, `colorbar_label`, `colorbar_orientation`) are plain keywords. If `projection` is omitted, it is chosen from the data extent.

@@ -525,8 +525,8 @@ class GeoDataArray(GeoBase):
         | None = None,
         cmap: str | LinearSegmentedColormap | ListedColormap | None = None,
         norm: Normalize | None = None,
-        vmin: float | None = None,
-        vmax: float | None = None,
+        vmin: float,
+        vmax: float,
         units: str | None = None,
         levels: int | list[float] | tuple[float, ...] | None = None,
         extend: str | None = None,
@@ -579,8 +579,8 @@ class GeoDataArray(GeoBase):
             Colormap for the scalar field.
         norm : matplotlib.colors.Normalize, optional
             Color normalization.
-        vmin, vmax : float, optional
-            Scalar color limits.
+        vmin, vmax : float
+            Color limits, shared by every frame. Required.
         units : str, optional
             Units used for colorbar labeling.
         levels : int or sequence of float, optional

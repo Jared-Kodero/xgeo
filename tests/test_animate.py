@@ -38,9 +38,11 @@ def main() -> None:
         for indices, expected in ((None, t850.sizes["time"]), ([0, 2], 2)):
             anim = xg.plot.animate(
                 t850,
+                vmin=284,
+                vmax=296,
                 indices=indices,
                 outfile=Path(tmp) / "t.mp4",
-                dpi=50,
+                dpi=1200 if indices is None else 300,
                 parallel=False,
                 display_inline=False,
             )

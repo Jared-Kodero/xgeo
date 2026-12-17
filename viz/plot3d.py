@@ -1,5 +1,6 @@
 """PyVista volume rendering of a gridded 3D field in an xarray object."""
 
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 from matplotlib.colors import ListedColormap
+from matplotlib.font_manager import findfont
 from matplotlib.ticker import MaxNLocator
 from shapely import box, get_coordinates, get_parts
 
@@ -19,7 +21,13 @@ def axis_label(array: xr.DataArray, name: str) -> str:
     """Long name (or name) of a variable, with its units."""
     text = array.attrs.get("long_name", name)
     units = array.attrs.get("units")
-    return f"{text} ({units})" if units else text
+    return f"{text} ({pretty_units(units)})" if units else text
+
+
+def pretty_units(units: str) -> str:
+    """Units with ``**-1`` style exponents as superscripts."""
+    digits = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+    return re.sub(r"\*\*(-?\d+)", lambda m: m[1].translate(digits), units)
 
 
 def get_variable(data: xr.DataArray | xr.Dataset, name: str) -> xr.DataArray:
@@ -65,6 +73,7 @@ def plot3d(
     geographic: bool = True,
     title: str = "",
     size: tuple[int, int] = (1500, 1150),
+    dpi: int = 300,
     display_inline: bool = True,
 ) -> Path:
     """Volume render a 3D field with PyVista and save it as a PNG.
@@ -96,6 +105,8 @@ def plot3d(
     geographic : bool
         x and y are longitude and latitude in degrees: scale the box by
         cos(latitude) and draw coastlines.
+    dpi : int
+        Resolution. ``size`` is in pixels at 300 dpi and scales with it.
     display_inline : bool
         Show the image when running in Jupyter.
 
@@ -106,6 +117,9 @@ def plot3d(
     """
     import pyvista as pv
 
+    font_file = findfont("DejaVu Sans")
+    size = (round(size[0] * dpi / 300), round(size[1] * dpi / 300))
+    scale = min(size[0] / 1500, size[1] / 1150)
     x, y, z, c = (get_variable(data, mapping[k]) for k in "xyzc")
     if invert_z is None:
         invert_z = z.attrs.get("positive") == "down" or z.attrs.get(
@@ -158,13 +172,13 @@ def plot3d(
             "vertical": False,
             "position_x": 0.02,
             "position_y": 0.015,
-            "width": 0.235,
+            "width": 0.2,
             "height": 0.085,
             "color": "#222222",
             "n_labels": 5,
             "fmt": "{:.1f}",
-            "title_font_size": 16,
-            "label_font_size": 15,
+            "title_font_size": round(16 * scale),
+            "label_font_size": round(15 * scale),
         },
     )
     volume.prop.interpolation_type = "linear"
@@ -184,7 +198,9 @@ def plot3d(
             j_resolution=14,
         )
         pl.add_mesh(plane, color="#f4f4f4", lighting=False)
-        pl.add_mesh(plane.extract_all_edges(), color="#e2e2e2", lighting=False)
+        pl.add_mesh(
+            plane.extract_all_edges(), color="#e2e2e2", line_width=scale, lighting=False
+        )
     if geographic:
         for feature in (cfeature.COASTLINE, cfeature.STATES):
             clip = box(x0, y0, x1, y1)
@@ -200,6 +216,7 @@ def plot3d(
                             pl.add_mesh(
                                 pv.lines_from_points(pts),
                                 color="#7a7a7a",
+                                line_width=scale,
                                 lighting=False,
                             )
 
@@ -236,17 +253,17 @@ def plot3d(
             clim=wind_clim,
             lighting=False,
             scalar_bar_args={
-                "title": f"wind speed ({units})\n",
+                "title": f"wind speed ({pretty_units(units)})\n",
                 "vertical": False,
                 "position_x": 0.02,
                 "position_y": 0.13,
-                "width": 0.235,
+                "width": 0.2,
                 "height": 0.085,
                 "color": "#222222",
                 "n_labels": 4,
                 "fmt": "{:.0f}",
-                "title_font_size": 16,
-                "label_font_size": 15,
+                "title_font_size": round(16 * scale),
+                "label_font_size": round(15 * scale),
             },
         )
 
@@ -254,7 +271,9 @@ def plot3d(
         pl.add_point_labels(
             points,
             text,
-            font_size=font,
+            font_size=round(font * scale),
+            font_file=font_file,
+            bold=False,
             text_color="#222222",
             shape=None,
             show_points=False,
@@ -269,6 +288,7 @@ def plot3d(
 
     bottom = z1 if invert_z else z0
     tx, ty, tz = ticks(x0, x1), ticks(y0, y1), ticks(z0, z1)
+    ty = ty[ty < y1]  # the corner label would collide with the lowest z tick
     labels(place(tx, y0, bottom) + [0, -0.09, 0], [f"{v:g}" for v in tx])
     labels(place(x1, ty, bottom) + [0.12, 0, 0], [f"{v:g}" for v in ty])
     labels(place(x1, y1, tz) + [0.08, 0.02, 0.012], [f"{v:g}" for v in tz])
@@ -284,8 +304,19 @@ def plot3d(
         ((X, 0, 0), (X, Y, 0)),
         ((X, Y, 0), (X, Y, Z)),
     ]:
-        pl.add_mesh(pv.Line(a, b), color="#333333", lighting=False)
-    pl.add_text(title, position="upper_edge", font_size=15, color="#222222")
+        pl.add_mesh(pv.Line(a, b), color="#333333", line_width=scale, lighting=False)
+    pl.add_text(
+        title,
+        position="upper_edge",
+        font_size=round(15 * scale),
+        color="#222222",
+        font_file=font_file,
+    )
+    for bar in pl.scalar_bars.values():
+        for text in (bar.GetTitleTextProperty(), bar.GetLabelTextProperty()):
+            text.SetFontFamily(4)  # VTK_FONT_FILE
+            text.SetFontFile(font_file)
+            text.SetBold(False)
 
     elev, azim = np.radians(view)
     focus = size_box / 2 + [0.08, 0, -0.03]

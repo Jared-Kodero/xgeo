@@ -360,8 +360,8 @@ def animate(
     | None = None,
     cmap: str | Colormap | None = None,
     norm: Normalize | None = None,
-    vmin: float | None = None,
-    vmax: float | None = None,
+    vmin: float,
+    vmax: float,
     units: str | None = None,
     levels: int | Sequence[float] | np.ndarray | None = None,
     extend: Literal["neither", "both", "min", "max"] | None = None,
@@ -408,7 +408,9 @@ def animate(
         Per-frame scalar plot type.
     projection : {"PlateCarree", "Mercator", "Robinson", "Mollweide", "Orthographic", "LambertConformal", "AlbersEqualArea", "Stereographic", "NorthPolarStereo", "SouthPolarStereo"}, optional
         Per-frame display projection.
-    cmap, norm, vmin, vmax, units, levels, extend : optional
+    vmin, vmax : float
+        Color limits, shared by every frame. Required.
+    cmap, norm, units, levels, extend : optional
         Per-frame scalar styling.
     robust, rasterized : bool, default False
         Per-frame scalar rendering options.

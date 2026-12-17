@@ -85,6 +85,6 @@ def animate3d(
             Path(outfile),
             total,
             fps,
-            "pad=ceil(iw/2)*2:ceil(ih/2)*2, format=yuv420p",
+            "scale='min(3840,iw)':-2, format=yuv420p",
             display_inline,
         )

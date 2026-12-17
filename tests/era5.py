@@ -6,7 +6,7 @@ from pathlib import Path
 import cdsapi
 import xarray as xr
 
-PATH = Path(tempfile.gettempdir()) / "xgeo-tests" / "isaias_20200804.nc"
+PATH = Path(tempfile.gettempdir()) / "xgeo-tests" / "isaias_20200804_5h.nc"
 REQUEST = {
     "product_type": ["reanalysis"],
     "variable": [
@@ -18,7 +18,7 @@ REQUEST = {
     "year": ["2020"],
     "month": ["08"],
     "day": ["04"],
-    "time": ["17:00", "18:00", "19:00"],
+    "time": ["17:00", "18:00", "19:00", "20:00", "21:00"],
     "pressure_level": ["1000", "925", "850", "700", "500", "300", "250", "200"],
     "area": [46, -78, 38, -68],
     "data_format": "netcdf",

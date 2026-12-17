@@ -18,7 +18,6 @@ STYLE = {
         xg.plot.Threshold("descent", lo=0.7, cmap="Blues", opacity=0.55),
     ],
     "clim": (-6, 3),
-    "size": (600, 460),
 }
 
 
@@ -44,7 +43,7 @@ def main() -> None:
         tmp = Path(directory)
 
         base = mpimg.imread(xg.plot.plot3d(data, MAPPING, tmp / "w.png", **STYLE))
-        assert base.shape[:2] == (460, 600)
+        assert base.shape[:2] == (1150, 1500)
         print("PASS plot3d volume")
 
         wind = xg.plot.plot3d(
@@ -56,7 +55,15 @@ def main() -> None:
             **STYLE,
         )
         assert not np.array_equal(base, mpimg.imread(wind))
-        shutil.copy(wind, "storm.png")
+        xg.plot.plot3d(
+            data,
+            MAPPING,
+            "storm.png",
+            wind_levels=(850, 250),
+            wind_stride=6,
+            dpi=1200,
+            **STYLE,
+        )
         print("PASS plot3d wind")
 
         a = xg.plot.plot3d(data, MAPPING, tmp / "a.png", view=(25, -60), **STYLE)
@@ -86,7 +93,13 @@ def main() -> None:
         video = tmp / "animation"
         video.mkdir()
         out = xg.plot.animate3d(
-            ds, MAPPING, video / "w.mp4", spin=60, display_inline=False, **STYLE
+            ds,
+            MAPPING,
+            video / "w.mp4",
+            view=(27, -62),
+            dpi=1200,
+            display_inline=False,
+            **STYLE,
         )
         assert out.stat().st_size > 1000
         assert list(video.iterdir()) == [out]

@@ -118,6 +118,62 @@ def plot_animation_frame(
     plt.close(plot.figure)
 
 
+def encode_video(
+    frames: Path,
+    outfile: Path,
+    count: int,
+    fps: int,
+    video_filter: str,
+    display_inline: bool,
+) -> Path:
+    """Encode the first count numbered PNGs in frames as an MP4."""
+    outfile.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-framerate",
+            str(fps),
+            "-i",
+            f"{frames}/%06d.png",
+            "-frames:v",
+            str(count),
+            "-vf",
+            video_filter,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "slow",
+            "-crf",
+            "16",
+            "-profile:v",
+            "high",
+            "-tune",
+            "animation",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(outfile),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    if display_inline and "ipykernel" in sys.modules:
+        from IPython.display import Video, display
+
+        display(
+            Video(
+                str(outfile),
+                embed=True,
+                html_attributes="controls autoplay loop",
+                width=800,
+                height=600,
+            )
+        )
+    return outfile
+
+
 class Animate:
     """Render a sequence of :class:`GeoPlot` frames and encode an MP4.
 
@@ -252,49 +308,16 @@ class Animate:
                     num_workers=workers,
                 )
 
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-framerate",
-                    str(self.fps),
-                    "-i",
-                    f"{tmp}/%06d.png",
-                    "-vf",
-                    self.video_filter,
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "slow",
-                    "-crf",
-                    "16",
-                    "-profile:v",
-                    "high",
-                    "-tune",
-                    "animation",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-movflags",
-                    "+faststart",
-                    str(self.outfile),
-                ],
-                check=True,
-                capture_output=True,
+            encode_video(
+                Path(tmp),
+                self.outfile,
+                len(tasks),
+                self.fps,
+                self.video_filter,
+                self.display_inline,
             )
         if self.user_outfile:
             print(f"Animation saved to: {self.outfile}")
-        if self.display_inline and "ipykernel" in sys.modules:
-            from IPython.display import Video, display
-
-            display(
-                Video(
-                    str(self.outfile),
-                    embed=True,
-                    html_attributes="controls autoplay loop",
-                    width=800,
-                    height=600,
-                )
-            )
         return self.outfile
 
     def __repr__(self) -> str:

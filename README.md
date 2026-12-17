@@ -116,25 +116,34 @@ The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`
 | [`viz/utils.py`](viz/utils.py) | input normalization and small shared helpers |
 | [`viz/cmaps.py`](viz/cmaps.py) | IPCC, Matplotlib and cmocean palettes |
 
-### 3D plots and storm structure
+### 3D plots
 
-`xg.plot.plot3d(da, mapping, kind)` draws with Matplotlib 3D and returns `(fig, ax, artist)`, so the axes stay editable. `kind="volume"` draws grid points whose opacity grows with the value; The default `kind="particles"` draws a cloud-like body lit from above and needs a 3D `c`. `threshold` is a list of `xg.plot.Threshold`, each keeping `lo <= value < hi` of the variable mapped to `c`.
+`xg.plot.plot3d` volume renders a field with PyVista and saves a PNG; `xg.plot.animate3d` renders one frame per time step and saves an MP4 (needs `ffmpeg`). Install with `pip install pyvista`; a headless Linux node also needs Xvfb or OSMesa.
 
 ```python
-groups = [
-    xg.plot.Threshold("high", lo=0.3, cmap="Reds", vmin=0),
-    xg.plot.Threshold("low", hi=-0.3, cmap="Blues_r", vmax=0),
-]
-mapping = {"x": "lon", "y": "lat", "z": "level", "c": w.name}
-xg.plot.plot3d(w, mapping, threshold=groups, opacity=0.7)
+mapping = {"x": "lon", "y": "lat", "z": "level", "c": "w", "u": "u", "v": "v"}
+style = dict(
+    threshold=[
+        xg.plot.Threshold("ascent", hi=-1.0, cmap="Reds_r", gamma=0.8),
+        xg.plot.Threshold("descent", lo=0.7, cmap="Blues", opacity=0.55),
+    ],
+    clim=(-6, 3),
+    wind_levels=(850, 250),
+)
+
+xg.plot.plot3d(ds.isel(time=0), mapping, "storm.png", view=(27, -62), **style)
+xg.plot.animate3d(ds, mapping, "storm.mp4", spin=60, **style)
 ```
 
-`interpolate=True` resamples sparse data, with `interp_step=(x, y, z)` in coordinate units. The camera is set with `view=(elev, azim, roll)` and `zoom`; `interactive=True` (needs `ipympl`) allows rotation with the mouse in Jupyter.
+`view` is (elevation, azimuth) in degrees and `spin` is the total rotation over the animation. Use `geographic=False` when x and y are not longitude and latitude.
 
-`xg.plot.animate3d` renders the same plot to an MP4 (needs `ffmpeg`), with color and axis limits fixed across frames.
+### Tests
 
-```python
-xg.plot.animate3d(w_time, mapping, spin=60, outfile="storm.mp4", threshold=groups)
+The viz tests download a small ERA5 subset once, with credentials from `~/.cdsapirc`, and cache it in `~/.cache/xgeo-tests`.
+
+```bash
+pip install -e ".[dev]"
+pytest tests                  # headless Linux: xvfb-run -a pytest tests
 ```
 
 ## Geospatial and statistical tools

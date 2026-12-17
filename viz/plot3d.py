@@ -1,712 +1,293 @@
-"""3D Matplotlib plots from an xarray.DataArray."""
+"""PyVista volume rendering of a gridded 3D field in an xarray object."""
 
-import itertools
+from pathlib import Path
+from typing import Any
 
+import cartopy.feature as cfeature
 import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
-from matplotlib.cm import ScalarMappable
-from matplotlib.colors import ListedColormap, LogNorm, Normalize, TwoSlopeNorm
-from mpl_toolkits.mplot3d import Axes3D
+from matplotlib.colors import ListedColormap
+from matplotlib.ticker import MaxNLocator
+from shapely import box, get_coordinates, get_parts
 
 from .options import Threshold
-from .particles import sample_particles
-from .theme import interactive_backend
-
-KINDS = (
-    "scatter",
-    "line",
-    "trisurf",
-    "surface",
-    "wireframe",
-    "contourf",
-    "voxels",
-    "quiver",
-    "volume",
-    "particles",
-)
-THRESHOLD_KINDS = (
-    "scatter",
-    "surface",
-    "contourf",
-    "voxels",
-    "quiver",
-    "volume",
-    "particles",
-)
-GROUP_COLOR_KEYS = ("cmap", "alpha", "vmin", "vmax", "center", "norm")
 
 
-class NothingToDraw(ValueError):
-    """No value of the data falls where the plot would draw it."""
-
-
-def make_norm(values, vmin=None, vmax=None, center=None):
-    """Normalization of the finite values, symmetric about center if given."""
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    if values.size == 0:
-        raise NothingToDraw("no finite values to color")
-    lo = values.min() if vmin is None else vmin
-    hi = values.max() if vmax is None else vmax
-    if center is None:
-        return Normalize(lo, hi)
-    half = max(abs(hi - center), abs(center - lo)) or 1.0
-    return TwoSlopeNorm(center, center - half, center + half)
-
-
-def axis_label(array, name):
+def axis_label(array: xr.DataArray, name: str) -> str:
     """Long name (or name) of a variable, with its units."""
     text = array.attrs.get("long_name", name)
     units = array.attrs.get("units")
     return f"{text} ({units})" if units else text
 
 
-def get_variable(
-    da: xr.DataArray | xr.Dataset, name: str | tuple[str, ...]
-) -> xr.DataArray:
-    """Variable, coordinate or dimension of da; a tuple of names is their magnitude."""
-    if isinstance(name, tuple):
-        parts = [get_variable(da, part) for part in name]
-        return (sum(part**2 for part in parts) ** 0.5).assign_attrs(
-            long_name=f"|({', '.join(name)})|", units=parts[0].attrs.get("units")
-        )
-    if isinstance(da, xr.DataArray):
-        if name == da.name:
-            return da
-    elif name in da.data_vars:
-        return da[name]
-    if name in da.coords or name in da.dims:
-        return da[name]
-    raise KeyError(f"{name!r} is not a variable, coordinate or dimension of da")
+def get_variable(data: xr.DataArray | xr.Dataset, name: str) -> xr.DataArray:
+    """Variable, coordinate or dimension of data."""
+    if isinstance(data, xr.DataArray) and name == data.name:
+        return data
+    return data[name]
 
 
-def infer_defaults(da: xr.DataArray | xr.Dataset, mapping: dict, options: dict) -> dict:
-    """Fill unset center, cmap and invert_z of plot3d options from the data.
-
-    Color is centered at zero when "c" spans zero and no limits are set, with a
-    diverging colormap.
-    """
-    options = dict(options)
-    signed = (
-        "c" in mapping
-        and options.get("center") is None
-        and options.get("norm") is None
-        and options.get("threshold") is None
-        and options.get("vmin") is None
-        and options.get("vmax") is None
-    )
-    if signed:
-        values = get_variable(da, mapping["c"]).values
-        signed = np.nanmin(values) < 0 < np.nanmax(values)
-    if signed:
-        options["center"] = 0.0
-    if options.get("cmap") is None:
-        centered = options.get("center") is not None
-        options["cmap"] = "coolwarm" if centered else "viridis"
-    return options
-
-
-def shares_units(da: xr.DataArray | xr.Dataset, mapping: dict) -> bool:
-    """Whether x, y and z have the same, known units."""
-    units = {get_variable(da, mapping[k]).attrs.get("units") for k in "xyz"}
-    return len(units) == 1 and None not in units
-
-
-def set_box(ax: Axes3D, true_scale: bool, zoom: float) -> None:
-    """Scale the box to the axis spans when true_scale, then apply zoom."""
-    spans = [abs(np.diff(get())[0]) for get in (ax.get_xlim, ax.get_ylim, ax.get_zlim)]
-    aspect = spans if true_scale and all(spans) else None
-    if aspect is not None or zoom != 1:
-        ax.set_box_aspect(aspect, zoom=zoom)
-
-
-def merge_colorbar(parts: list) -> tuple[ScalarMappable, list]:
-    """Join (lo, hi, cmap, norm) ranges into one colorbar; gaps stay blank."""
-    lo = min(part[0] for part in parts)
-    hi = max(part[1] for part in parts)
-    values = lo + (hi - lo) * (np.arange(512) + 0.5) / 512
-    colors = np.zeros((values.size, 4))
-    for start, stop, cmap, norm in parts:
-        inside = (values >= start) & (values <= stop)
-        colors[inside] = cmap(norm(values[inside]))
-    ticks = sorted({bound for part in parts for bound in part[:2]})
-    return ScalarMappable(Normalize(lo, hi), ListedColormap(colors)), ticks
-
-
-def interpolate_data(da, mapping, data, step):
-    """Linearly resample the x, y, z dimensions of da.
-
-    A step of None keeps that axis; step=None halves the finest spacing of each.
-    """
-    new = {}
-    for key, size in zip("xyz", step or (None, None, None)):
-        dim = mapping[key]
-        if dim not in da.dims or da.sizes[dim] < 2 or (step and size is None):
-            continue
-        values = da[dim].values.astype(float)
-        size = size or np.abs(np.diff(values)).min() / 2
-        count = int(np.ceil(np.ptp(values) / size - 1e-6)) + 1
-        new[dim] = np.linspace(values[0], values[-1], count)
-    return {
-        key: array.compute().interp({d: v for d, v in new.items() if d in array.dims})
-        for key, array in data.items()
-    }
+def transfer_function(
+    threshold: list[Threshold], clim: tuple[float, float]
+) -> tuple[ListedColormap, np.ndarray]:
+    """Colormap and opacity (0 to 255) over clim; values outside all ranges are clear."""
+    values = np.linspace(*clim, 256)
+    colors, opacity = np.ones((256, 4)), np.zeros(256)
+    for t in threshold:
+        lo = clim[0] if t.lo is None else t.lo
+        hi = clim[1] if t.hi is None else t.hi
+        inside = (values >= lo) & (values <= hi)
+        unit = (values[inside] - lo) / (hi - lo)
+        colors[inside] = plt.get_cmap(t.cmap)(unit)
+        strength = 1 - unit if hi <= 0 else unit
+        opacity[inside] = 255 * (t.opacity or 1) * strength ** (t.gamma or 1)
+    return ListedColormap(colors), opacity
 
 
 def plot3d(
     data: xr.DataArray | xr.Dataset,
-    mapping: dict,
-    kind: str = "particles",
+    mapping: dict[str, str],
+    outfile: str | Path,
     *,
-    cmap: str | None = None,
-    vmin: float | None = None,
-    vmax: float | None = None,
-    center: float | None = None,
-    norm: Normalize | None = None,
-    threshold: list[Threshold] | None = None,
-    invert_z: bool | None = None,
-    interpolate: bool = False,
-    interp_step: tuple | None = None,
-    colorbar: bool = True,
-    ax: Axes3D | None = None,
-    view: tuple = (25, -60),
+    threshold: list[Threshold],
+    clim: tuple[float, float],
+    wind_levels: tuple[float, ...] = (),
+    wind_stride: int = 4,
+    wind_clim: tuple[float, float] = (0, 60),
+    wind_cmap: str = "viridis",
+    view: tuple[float, float] = (27, -62),
     zoom: float = 1.0,
-    interactive: bool = False,
-    title: str | None = None,
-    **kwargs,
-):
-    """Plot a DataArray and its coordinates in 3D.
+    invert_z: bool | None = None,
+    geographic: bool = True,
+    title: str = "",
+    size: tuple[int, int] = (1500, 1150),
+) -> Path:
+    """Volume render a 3D field with PyVista and save it as a PNG.
 
     Parameters
     ----------
     data : xarray.DataArray or xarray.Dataset
-        Subset or mask before calling (da.sel, da.isel, da.where). With a
-        Dataset, mapping may name any of its variables, so each key can show
-        a different one.
-        Points that are NaN in any mapped array are dropped (scatter,
-        trisurf, quiver); NaN "c" cells are left empty (voxels, contourf).
-        data.where masks the data only, not the coordinates, so it has an
-        effect only if data.name is in mapping.
+        One time step. Needs a Dataset when wind is drawn.
     mapping : dict
-        Names of data (data.name), its variables, coordinates or dimensions; a
-        tuple of names, such as ("u", "v", "w"), maps their magnitude.
-        Required: "x", "y", "z". Optional: "c" (color), "a" (opacity and
-        particle density, volume and particles only; with "a", "c" sets only
-        the color), "s" (marker size, scatter only; values are
-        used directly as points**2), "u", "v", "w" (quiver; da itself or coordinates of da).
-    kind : str
-        One of KINDS, default "particles", which needs a 3D "c" or "a". "surface" and "wireframe" need 2D x, y, z.
-        "contourf" stacks horizontal slices; "voxels" needs 1D x, y, z.
-        Both require 1D x, y, z and a 3D "c".
-        "volume" draws the grid points of "c" with an opacity that grows with
-        the strength of each value. "particles" places random particles with the
-        density of the interpolated strength, lit from above, for a cloud-like
-        body. Strength is the normalized value, reversed for a threshold range
-        that ends at or below zero, or the distance from "center"; with "a" it
-        is the normalized "a" instead. Both need 3D "c" or "a" and accept:
-
-        s : float
-            Marker size in points**2. Default 8 (volume) or 3.2 (particles).
-        alpha : (min, max) or float
-            "volume": opacity of the weakest and strongest values, default
-            (0.05, 0.9) with threshold, otherwise (0, 0.9). "particles": opacity
-            of one particle, default 0.42.
-        opacity, gamma : float
-            Multiplier on alpha; exponent on the strength (above 1 makes weak
-            values fainter). May also be set per Threshold.
-        alim : (lo, hi)
-            Range of "a" mapped to strength 0 to 1, default its data range;
-            values below lo are not drawn.
-        color : color
-            Single color when "c" is not mapped, default black.
-        density, shadow : float
-            "particles" only: particles per domain volume at full strength, and
-            extinction of the light (0 disables shading).
-    cmap : str or Colormap, optional
-        Default "coolwarm" when the color is centered, otherwise "viridis".
-    center : float, optional
-        Value at the colormap midpoint (diverging data). Default 0 when "c"
-        spans zero, unless norm or threshold is given.
-    vmin, vmax, norm : optional
-        Fix these to share one color scale across panels.
-    threshold : list of Threshold, optional
-        Split points into ranges of their "c" value (required in mapping),
-        each with its own name and style, on one shared colorbar; see
-        :class:`~xgeo.viz.options.Threshold`. For THRESHOLD_KINDS only.
-        Example::
-
-            [Threshold("cold", hi=-1, cmap="Blues_r"),
-             Threshold("neutral", lo=-1, hi=1, cmap="Greys", alpha=0.1),
-             Threshold("warm", lo=1, cmap="Reds")]
+        Names of the 1D "x", "y", "z" dimensions and the 3D field "c", plus
+        "u" and "v" when ``wind_levels`` is given.
+    outfile : str or Path
+        Output PNG.
+    threshold : list of Threshold
+        Visible value ranges of "c", each with its cmap, opacity and gamma.
+        Values outside all ranges are transparent.
+    clim : (float, float)
+        Color limits of "c".
+    wind_levels : tuple of float
+        z levels on which to draw horizontal wind arrows. Empty draws none.
+    wind_stride, wind_clim, wind_cmap
+        Arrow spacing in grid points, and the speed limits and colormap.
+    view : (float, float)
+        Camera elevation and azimuth in degrees.
+    zoom : float
+        Values above 1 move the camera in.
     invert_z : bool, optional
-        Whether z increases downward. By default True when z has
-        positive="down" or pressure units (CF conventions), otherwise False.
-    interpolate : bool
-        Linearly interpolate the x, y, z dimensions before plotting, for data
-        that is too sparse to show structure. It adds no information, and
-        missing values spread to neighboring points.
-    interp_step : (x_step, y_step, z_step), optional
-        New grid spacing, in the units of each coordinate, for example
-        (0.05, 0.05, 25) for degrees and hPa. None for an axis keeps it. By
-        default the finest spacing of each axis is halved.
-    ax : Axes3D, optional
-    view : (elev, azim) or (elev, azim, roll)
-        Camera angles in degrees.
-    zoom : float, optional
-        Size of the box in the panel; below 1 leaves more room for labels.
-        When x, y and z share units, the box is drawn to true scale.
-    interactive : bool
-        Switch to the widget backend (ipympl) in Jupyter to rotate with the
-        mouse. Switching closes open figures, so it is ignored with "ax".
-    **kwargs : passed to the Matplotlib plotting call.
+        By default True when z has positive="down" or pressure units.
+    geographic : bool
+        x and y are longitude and latitude in degrees: scale the box by
+        cos(latitude) and draw coastlines.
 
     Returns
     -------
-    fig, ax, artist (a list for "contourf" and for colored "quiver"; one
-        collection for "volume" and "particles").
-        With threshold, artist is a dict keyed by the names of the ranges drawn
-        (except "surface", "volume" and "particles", which are one artist).
+    pathlib.Path
+        The saved PNG.
     """
-    if kind not in KINDS:
-        raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
-    missing = {"x", "y", "z"} - set(mapping)
-    if missing:
-        raise KeyError(f"mapping lacks {sorted(missing)}")
-    if kind == "quiver" and not {"u", "v", "w"} <= set(mapping):
-        raise KeyError('quiver needs "u", "v", "w" in mapping')
-    if kind in ("contourf", "voxels") and "c" not in mapping:
-        raise KeyError(f'{kind} needs "c" in mapping')
-    if kind in ("volume", "particles") and not {"c", "a"} & set(mapping):
-        raise KeyError(f'{kind} needs "c" or "a" in mapping')
-    if threshold is not None:
-        if len({item.name for item in threshold}) != len(threshold):
-            raise ValueError("threshold names must be unique")
-        threshold = {item.name: item.options() for item in threshold}
+    import pyvista as pv
 
-    if threshold is not None:
-        if kind not in THRESHOLD_KINDS:
-            raise ValueError(f"threshold is not supported for {kind}")
-        if "c" not in mapping:
-            raise KeyError('threshold needs "c" in mapping')
-        if not threshold:
-            raise ValueError("threshold is empty")
-        if "levels" in kwargs:
-            raise ValueError('with threshold, set "levels" per group')
+    x, y, z, c = (get_variable(data, mapping[k]) for k in "xyzc")
+    if invert_z is None:
+        invert_z = z.attrs.get("positive") == "down" or z.attrs.get(
+            "units", ""
+        ).lower() in ("pa", "hpa", "mb", "mbar", "millibars")
+    dims = [mapping[k] for k in "xyz"]
+    c = c.sortby(dims).transpose(*dims)
+    lims = [(float(c[d].min()), float(c[d].max())) for d in dims]
+    fine = c.interp(
+        {d: np.linspace(*lim, n) for d, lim, n in zip(dims, lims, (240, 200, 130))}
+    )
+    if invert_z:
+        fine = fine.isel({dims[2]: slice(None, None, -1)})
 
-        def bounds(opts):
-            lo, hi = opts["range"]
-            return (-np.inf if lo is None else lo, np.inf if hi is None else hi)
+    (x0, x1), (y0, y1), (z0, z1) = lims
+    X = 1.25
+    stretch = np.cos(np.radians((y0 + y1) / 2)) if geographic else 1
+    Y = X * (y1 - y0) / ((x1 - x0) * stretch)
+    Z = 0.72
+    size_box = np.array([X, Y, Z])
 
-        spans = sorted(bounds(opts) for opts in threshold.values())
-        if not all(lo < hi for lo, hi in spans):
-            raise ValueError("each threshold range needs lo < hi")
-        if any(a[1] > b[0] for a, b in itertools.pairwise(spans)):
-            raise ValueError("threshold ranges overlap")
-        if kind == "surface":
-            for opts in threshold.values():
-                extra = set(opts) - set(GROUP_COLOR_KEYS) - {"range"}
-                if extra:
-                    raise ValueError(f"surface groups do not accept {sorted(extra)}")
+    def place(px: Any, py: Any, pz: Any) -> np.ndarray:
+        h = (z1 - pz) if invert_z else (pz - z0)
+        return np.column_stack(
+            np.broadcast_arrays(
+                (px - x0) / (x1 - x0) * X, (py - y0) / (y1 - y0) * Y, h / (z1 - z0) * Z
+            )
+        )
 
-    def get(name):
-        return get_variable(data, name)
+    grid = pv.ImageData(
+        dimensions=fine.shape, spacing=size_box / (np.array(fine.shape) - 1)
+    )
+    grid["c"] = fine.fillna(0).values.ravel(order="F")
 
-    inferred = infer_defaults(
-        data,
-        mapping,
-        {
-            "center": center,
-            "vmin": vmin,
-            "vmax": vmax,
-            "norm": norm,
-            "threshold": threshold,
-            "cmap": cmap,
-            "invert_z": invert_z,
+    pl = pv.Plotter(off_screen=True, window_size=size, lighting="three lights")
+    pl.set_background("white")
+    cmap, opacity = transfer_function(threshold, clim)
+    volume = pl.add_volume(
+        grid,
+        cmap=cmap,
+        clim=clim,
+        opacity=opacity,
+        opacity_unit_distance=0.028,
+        shade=True,
+        ambient=0.4,
+        diffuse=0.75,
+        specular=0.25,
+        scalar_bar_args={
+            "title": f"{axis_label(c, mapping['c'])}\n",
+            "vertical": False,
+            "position_x": 0.02,
+            "position_y": 0.015,
+            "width": 0.235,
+            "height": 0.085,
+            "color": "#222222",
+            "n_labels": 5,
+            "fmt": "{:.1f}",
+            "title_font_size": 16,
+            "label_font_size": 15,
         },
     )
-    center, cmap, invert_z = (inferred[k] for k in ("center", "cmap", "invert_z"))
+    volume.prop.interpolation_type = "linear"
 
-    data = {key: get(name).reset_coords(drop=True) for key, name in mapping.items()}
-    if interpolate:
-        data = interpolate_data(data, mapping, data, interp_step)
-
-    if ax is None:
-        interactive_backend(interactive)
-        fig = plt.figure(figsize=(8, 6), layout="constrained")
-        ax = fig.add_subplot(projection="3d")
-    else:
-        fig = ax.figure
-
-    parts = []  # (lo, hi, cmap, norm) of each drawn range
-
-    def split(values):
-        """Color groups of values; a single group without threshold."""
-        values = np.asarray(values, dtype=float)
-        finite = np.isfinite(values)
-        if threshold is None:
-            cnorm = norm or make_norm(values, vmin, vmax, center)
-            cnorm.autoscale_None(values[finite])
-            return [
-                {
-                    "key": None,
-                    "mask": finite,
-                    "cmap": plt.get_cmap(cmap),
-                    "norm": cnorm,
-                    "opts": {},
-                    "span": (cnorm.vmin, cnorm.vmax),
-                }
-            ]
-        groups = []
-        for key, options in threshold.items():
-            opts = dict(options)
-            lo, hi = opts.pop("range")
-            mask = finite.copy()
-            if lo is not None:
-                mask &= values >= lo
-            if hi is not None:
-                mask &= values < hi
-            if not mask.any():
-                continue
-            inside = values[mask]
-            a = inside.min() if lo is None else lo
-            b = inside.max() if hi is None else hi
-            own_limits = {"vmin", "vmax", "center"} & set(opts)
-            gnorm = opts.pop("norm", None if own_limits else norm)
-            low = opts.pop("vmin", vmin)
-            high = opts.pop("vmax", vmax)
-            mid = opts.pop("center", center)
-            if gnorm is None:
-                gnorm = make_norm(
-                    inside,
-                    a if low is None else low,
-                    b if high is None else high,
-                    mid,
-                )
-            gnorm.autoscale_None(inside)
-            gcmap = plt.get_cmap(opts.pop("cmap", cmap))
-            parts.append((a, b, gcmap, gnorm))
-            groups.append(
-                {
-                    "key": key,
-                    "mask": mask,
-                    "cmap": gcmap,
-                    "norm": gnorm,
-                    "opts": opts,
-                    "span": (a, b),
-                }
-            )
-        if not groups:
-            raise NothingToDraw("no values fall in any threshold range")
-        return groups
-
-    def scalar_mappable(group):
-        return plt.cm.ScalarMappable(norm=group["norm"], cmap=group["cmap"])
-
-    def rgba(group, values):
-        alpha = group["opts"].get("alpha", kwargs.get("alpha"))
-        return group["cmap"](group["norm"](values), alpha=alpha)
-
-    mappable = None
-    bars = []  # (mappable, group name)
-    drawn = {}  # group name -> artist
-
-    if kind in ("contourf", "voxels"):
-        dims = []
-        for key in "xyz":
-            if data[key].ndim != 1:
-                raise ValueError(f"{kind} needs 1D {key}")
-            dims.append(data[key].dims[0])
-        field = data["c"].transpose(*dims)  # (x, y, z)
-        x, y, z = (np.asarray(data[k].values, dtype=float) for k in "xyz")
-        values = np.asarray(field.values, dtype=float)
-        groups = split(values)
-
-        def limits(a):
-            lo, hi = a.min(), a.max()
-            return (lo - 0.5, hi + 0.5) if lo == hi else (lo, hi)
-
-        if kind == "contourf":
-            if x.size < 2 or y.size < 2:
-                raise ValueError("contourf needs at least two points in x and y")
-            levels = kwargs.pop("levels", None)
-            kwargs.setdefault("alpha", 0.6)
-            X, Y = np.meshgrid(x, y, indexing="ij")
-            for group in groups:
-                opts = {**kwargs, **group["opts"]}
-                a, b = group["span"]
-                if a == b:
-                    a, b = a - 0.5, b + 0.5
-                glevels = opts.pop("levels", levels)
-                # One set of levels for every slice, also for an integer count.
-                if glevels is None or np.isscalar(glevels):
-                    count = 15 if glevels is None else int(glevels) + 1
-                    if isinstance(group["norm"], LogNorm):
-                        a = max(a, group["norm"].vmin)
-                        glevels = np.geomspace(a, b, count)
-                    else:
-                        glevels = np.linspace(a, b, count)
-                artist = []
-                for k, height in enumerate(z):
-                    # The whole field is passed so that adjacent groups meet
-                    # without gaps; the levels restrict what is filled.
-                    layer = np.ma.masked_invalid(values[:, :, k])
-                    if layer.count() == 0:
-                        continue
-                    if threshold is not None and (
-                        layer.max() < glevels[0] or layer.min() > glevels[-1]
-                    ):
-                        continue
-                    artist.append(
-                        ax.contourf(
-                            X,
-                            Y,
-                            layer,
-                            zdir="z",
-                            offset=height,
-                            levels=glevels,
-                            cmap=group["cmap"],
-                            norm=group["norm"],
-                            **opts,
-                        )
-                    )
-                drawn[group["key"]] = artist
-                bars.append((scalar_mappable(group), group["key"]))
-            ax.set(xlim=limits(x), ylim=limits(y), zlim=limits(z))
-        else:
-
-            def edges(a):
-                if a.size == 1:
-                    return np.r_[a[0] - 0.5, a[0] + 0.5]
-                mid = (a[:-1] + a[1:]) / 2
-                return np.r_[2 * a[0] - mid[0], mid, 2 * a[-1] - mid[-1]]
-
-            X, Y, Z = np.meshgrid(edges(x), edges(y), edges(z), indexing="ij")
-            kwargs.setdefault("shade", False)
-            for group in groups:
-                opts = {**kwargs, **group["opts"]}
-                drawn[group["key"]] = ax.voxels(
-                    X,
-                    Y,
-                    Z,
-                    group["mask"],
-                    facecolors=rgba(group, values),
-                    **opts,
-                )
-                bars.append((scalar_mappable(group), group["key"]))
-    else:
-        arrays = xr.broadcast(*data.values())
-        dims = arrays[0].dims
-        arrays = {
-            k: np.asarray(v.transpose(*dims).values) for k, v in zip(data, arrays)
-        }
-
-        if kind in ("surface", "wireframe"):
-            X, Y, Z = (np.squeeze(arrays[k]) for k in "xyz")
-            if Z.ndim != 2:
-                raise ValueError(f"{kind} needs 2D data; use sel/isel")
-            if kind == "wireframe":
-                artist = ax.plot_wireframe(X, Y, Z, **kwargs)
-            elif "c" in arrays:
-                C = np.squeeze(arrays["c"]).astype(float)
-                # Faces outside every group stay fully transparent.
-                colors = np.zeros((*C.shape, 4))
-                for group in split(C):
-                    colors[group["mask"]] = rgba(group, C[group["mask"]])
-                    bars.append((scalar_mappable(group), group["key"]))
-                if threshold is not None:
-                    kwargs.pop("alpha", None)  # already in colors
-                kwargs.setdefault("rstride", 1)
-                kwargs.setdefault("cstride", 1)
-                artist = ax.plot_surface(
-                    X, Y, Z, facecolors=colors, shade=False, **kwargs
-                )
-            else:
-                artist = ax.plot_surface(
-                    X,
-                    Y,
-                    Z,
-                    cmap=cmap,
-                    norm=norm or make_norm(Z, vmin, vmax, center),
-                    **kwargs,
-                )
-                mappable = artist
-        elif kind in ("volume", "particles"):
-            X, Y, Z = (arrays[k].astype(float) for k in "xyz")
-            C = arrays["c"].astype(float) if "c" in arrays else None
-            A = arrays["a"].astype(float) if "a" in arrays else None
-            ax.set(
-                xlim=(np.nanmin(X), np.nanmax(X)),
-                ylim=(np.nanmin(Y), np.nanmax(Y)),
-                zlim=(np.nanmin(Z), np.nanmax(Z)),
-            )
-            alphas = kwargs.pop("alpha", None)
-            if alphas is None:
-                alphas = (0.0, 0.9) if threshold is None else (0.05, 0.9)
-                alphas = 0.42 if kind == "particles" else alphas
-            gamma = kwargs.pop("gamma", 1.0)
-            opacity = kwargs.pop("opacity", 1.0)
-            size = kwargs.pop("s", 8 if kind == "volume" else 3.2)
-            sampling = {k: kwargs.pop(k) for k in ("density", "shadow") if k in kwargs}
-            alim = kwargs.pop("alim", (None, None))
-            color = kwargs.pop("color", "k")
-            colors = np.zeros((*X.shape, 4))
-            weight = np.zeros(X.shape)
-            if A is not None:
-                anorm = make_norm(A, *alim)
-                astrength = np.clip(np.nan_to_num(anorm(A).filled(0.0)), 0.0, 1.0)
-            if C is None:
-                groups = [
-                    {
-                        "key": None,
-                        "mask": np.isfinite(A),
-                        "cmap": ListedColormap([color]),
-                        "norm": Normalize(0, 1),
-                        "opts": {},
-                    }
-                ]
-            else:
-                groups = split(C)
-            for group in groups:
-                mask = group["mask"]
-                opts = group["opts"]
-                if C is None:
-                    unit = np.zeros(mask.sum())
-                else:
-                    unit = np.ma.filled(group["norm"](C[mask]), 0.0)
-                    unit = np.clip(unit, 0.0, 1.0)
-                strength = unit
-                if A is not None:
-                    strength = astrength[mask]
-                elif isinstance(group["norm"], TwoSlopeNorm):
-                    strength = np.abs(2 * unit - 1)
-                elif threshold is not None:
-                    top = threshold[group["key"]]["range"][1]
-                    if top is not None and top <= 0:  # strongest is most negative
-                        strength = 1 - unit
-                weight[mask] = strength ** opts.get("gamma", gamma)
-                alpha = opts.get("alpha", alphas)
-                if not np.isscalar(alpha):
-                    alpha = alpha[0] + (alpha[1] - alpha[0]) * weight[mask]
-                colors[mask] = group["cmap"](unit)
-                colors[mask, 3] = opts.get("opacity", opacity) * alpha
-                if C is not None:
-                    bars.append((scalar_mappable(group), group["key"]))
-            kwargs.setdefault("linewidths", 0)
-            kwargs.setdefault("depthshade", False)
-            if kind == "particles":
-                X, Y, Z, colors = sample_particles(
-                    X, Y, Z, colors, weight, invert_z=invert_z, **sampling
-                )
-            else:
-                visible = (colors[..., 3] > 0) & np.isfinite(X + Y + Z)
-                if "s" in arrays:
-                    size = arrays["s"][visible]
-                X, Y, Z, colors = (a[visible] for a in (X, Y, Z, colors))
-            artist = ax.scatter(X, Y, Z, c=colors, s=size, **kwargs)
-        else:
-            good = np.ones(arrays["x"].size, dtype=bool)
-            arrays = {k: v.ravel() for k, v in arrays.items()}
-            if kind != "line":  # keep NaNs in lines so gaps remain
-                for v in arrays.values():
-                    good &= np.isfinite(v)
-            p = {k: v[good] for k, v in arrays.items()}
-            if p["x"].size == 0:
-                raise NothingToDraw("no points left after masking")
-            x, y, z = p["x"], p["y"], p["z"]
-
-            if kind == "scatter":
-                # No depth fading, so colors match the colorbar.
-                kwargs.setdefault("depthshade", False)
-                if "s" in p:
-                    kwargs["s"] = p["s"]
-                if "c" in p:
-                    for group in split(p["c"]):
-                        i = group["mask"]
-                        opts = {**kwargs, **group["opts"]}
-                        if "s" in p and "s" not in group["opts"]:
-                            opts["s"] = p["s"][i]
-                        drawn[group["key"]] = ax.scatter(
-                            x[i],
-                            y[i],
-                            z[i],
-                            c=p["c"][i],
-                            cmap=group["cmap"],
-                            norm=group["norm"],
-                            **opts,
-                        )
-                        bars.append((drawn[group["key"]], group["key"]))
-                else:
-                    artist = ax.scatter(x, y, z, **kwargs)
-            elif kind == "line":
-                (artist,) = ax.plot(x, y, z, **kwargs)
-            elif kind == "trisurf":
-                # Height is z; "c" is not used. Triangulated in (x, y).
-                artist = ax.plot_trisurf(
-                    x,
-                    y,
-                    z,
-                    cmap=cmap,
-                    norm=norm or make_norm(z, vmin, vmax, center),
-                    **kwargs,
-                )
-                mappable = artist
-            else:  # quiver
-                u, v, w = p["u"], p["v"], p["w"]
-                if "c" in p:
-                    for group in split(p["c"]):
-                        # One call per color bin: segment order inside a 3D
-                        # quiver differs between Matplotlib versions.
-                        unit = np.ma.filled(group["norm"](p["c"]), 0.0)
-                        bins = np.clip((unit * 32).astype(int), 0, 31)
-                        opts = {**kwargs, **group["opts"]}
-                        artist = []
-                        for b in np.unique(bins[group["mask"]]):
-                            i = group["mask"] & (bins == b)
-                            opts["color"] = group["cmap"]((b + 0.5) / 32)
-                            artist.append(
-                                ax.quiver(x[i], y[i], z[i], u[i], v[i], w[i], **opts)
-                            )
-                        drawn[group["key"]] = artist
-                        bars.append((scalar_mappable(group), group["key"]))
-                else:
-                    artist = ax.quiver(x, y, z, u, v, w, **kwargs)
-
-    # surface builds a single artist; the other grouped kinds fill drawn.
-    if drawn:
-        artist = drawn if threshold is not None else drawn[None]
-
-    def label(key):
-        return axis_label(get(mapping[key]), mapping[key])
-
-    ax.set_xlabel(label("x"))
-    ax.set_ylabel(label("y"))
-    ax.set_zlabel(label("z"))
-    if invert_z and not ax.zaxis_inverted():
-        ax.invert_zaxis()
-    ax.view_init(*view)
-    set_box(ax, shares_units(data, mapping), zoom)
-    if title:
-        ax.set_title(title)
-    uses_c = "c" in mapping and kind not in ("line", "wireframe", "trisurf")
-    if not bars and mappable is not None:
-        bars = [(mappable, None)]
-    if colorbar and threshold is not None:
-        bar, ticks = merge_colorbar(parts)
-        fig.colorbar(
-            bar,
-            ax=ax,
-            ticks=ticks,
-            format="%.3g",
-            shrink=0.6,
-            pad=0.1,
-            label=label("c"),
+    walls = [
+        ((X / 2, Y / 2, 0), (0, 0, 1), X, Y),
+        ((X / 2, Y, Z / 2), (0, 1, 0), Z, X),
+        ((0, Y / 2, Z / 2), (1, 0, 0), Z, Y),
+    ]
+    for center, normal, i, j in walls:
+        plane = pv.Plane(
+            center=center,
+            direction=normal,
+            i_size=i,
+            j_size=j,
+            i_resolution=14,
+            j_resolution=14,
         )
-    elif colorbar:
-        for bar, _ in bars:
-            if uses_c:
-                text = label("c")
-            else:
-                text = label("z") if kind in ("surface", "trisurf") else ""
-            fig.colorbar(bar, ax=ax, shrink=0.6, pad=0.1, label=text)
-    return fig, ax, artist
+        pl.add_mesh(plane, color="#f4f4f4", lighting=False)
+        pl.add_mesh(plane.extract_all_edges(), color="#e2e2e2", lighting=False)
+    if geographic:
+        for feature in (cfeature.COASTLINE, cfeature.STATES):
+            clip = box(x0, y0, x1, y1)
+            for geom in feature.with_scale("50m").geometries():
+                for part in get_parts(
+                    geom.boundary if "Polygon" in geom.geom_type else geom
+                ):
+                    for line in get_parts(part.intersection(clip)):
+                        xy = get_coordinates(line)
+                        if len(xy) > 1:
+                            pts = place(xy[:, 0], xy[:, 1], z1 if invert_z else z0)
+                            pts[:, 2] = 0.003
+                            pl.add_mesh(
+                                pv.lines_from_points(pts),
+                                color="#7a7a7a",
+                                lighting=False,
+                            )
+
+    if wind_levels:
+        u, v = (get_variable(data, mapping[k]) for k in "uv")
+        step = slice(None, None, wind_stride)
+        sample = xr.Dataset({"u": u, "v": v}).sel({dims[2]: list(wind_levels)})
+        flat = sample.isel({dims[0]: step, dims[1]: step}).stack(point=dims)
+        px, py, pz = (flat[d].values for d in dims)
+        uu, vv = flat.u.values, flat.v.values
+        speed = np.hypot(uu, vv)
+        direction = np.column_stack(
+            [
+                uu / ((x1 - x0) * (np.cos(np.radians(py)) if geographic else 1)) * X,
+                vv / (y1 - y0) * Y,
+                0 * uu,
+            ]
+        )
+        direction /= np.linalg.norm(direction, axis=1, keepdims=True).clip(1e-12)
+        cloud = pv.PolyData(place(px, py, pz))
+        cloud["direction"] = direction
+        cloud["length"] = 0.085 * speed / wind_clim[1]
+        cloud["speed"] = speed
+        arrows = cloud.glyph(
+            orient="direction",
+            scale="length",
+            geom=pv.Arrow(tip_length=0.38, tip_radius=0.17, shaft_radius=0.055),
+        )
+        units = u.attrs.get("units", "m/s")
+        pl.add_mesh(
+            arrows,
+            scalars="speed",
+            cmap=wind_cmap,
+            clim=wind_clim,
+            lighting=False,
+            scalar_bar_args={
+                "title": f"wind speed ({units})\n",
+                "vertical": False,
+                "position_x": 0.02,
+                "position_y": 0.13,
+                "width": 0.235,
+                "height": 0.085,
+                "color": "#222222",
+                "n_labels": 4,
+                "fmt": "{:.0f}",
+                "title_font_size": 16,
+                "label_font_size": 15,
+            },
+        )
+
+    def labels(points: np.ndarray, text: list[str], font: int = 19) -> None:
+        pl.add_point_labels(
+            points,
+            text,
+            font_size=font,
+            text_color="#222222",
+            shape=None,
+            show_points=False,
+            always_visible=True,
+            justification_horizontal="center",
+            justification_vertical="center",
+        )
+
+    def ticks(lo: float, hi: float) -> np.ndarray:
+        t = MaxNLocator(10, steps=[1, 2, 5, 10]).tick_values(lo, hi)
+        return t[(t >= lo) & (t <= hi)]
+
+    bottom = z1 if invert_z else z0
+    tx, ty, tz = ticks(x0, x1), ticks(y0, y1), ticks(z0, z1)
+    labels(place(tx, y0, bottom) + [0, -0.09, 0], [f"{v:g}" for v in tx])
+    labels(place(x1, ty, bottom) + [0.12, 0, 0], [f"{v:g}" for v in ty])
+    labels(place(x1, y1, tz) + [0.08, 0.02, 0.012], [f"{v:g}" for v in tz])
+    labels(
+        np.array(
+            [[X / 2, -0.25, 0], [X + 0.32, Y / 2, 0], [X + 0.12, Y + 0.08, Z + 0.12]]
+        ),
+        [axis_label(a, mapping[k]) for k, a in zip("xyz", (x, y, z))],
+        20,
+    )
+    for a, b in [
+        ((0, 0, 0), (X, 0, 0)),
+        ((X, 0, 0), (X, Y, 0)),
+        ((X, Y, 0), (X, Y, Z)),
+    ]:
+        pl.add_mesh(pv.Line(a, b), color="#333333", lighting=False)
+    pl.add_text(title, position="upper_edge", font_size=15, color="#222222")
+
+    elev, azim = np.radians(view)
+    focus = size_box / 2 + [0.08, 0, -0.03]
+    eye = 4.6 * np.array(
+        [np.cos(elev) * np.cos(azim), np.cos(elev) * np.sin(azim), np.sin(elev)]
+    )
+    pl.camera_position = [focus + eye, focus, (0, 0, 1)]
+    pl.camera.view_angle = 27 / zoom
+    pl.screenshot(outfile)
+    pl.close()
+    return Path(outfile)

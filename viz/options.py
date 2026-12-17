@@ -610,8 +610,8 @@ class Threshold:
     norm : matplotlib.colors.Normalize, optional
         Explicit normalization.
     alpha, opacity, gamma : optional
-        ``volume`` and ``particles``: see :func:`~xgeo.viz.plot3d.plot3d`.
-        ``alpha`` also applies to the other kinds.
+        ``plot3d`` uses ``opacity`` (maximum opacity) and ``gamma`` (exponent on
+        the normalized strength).
     levels : int or sequence of float, optional
         ``contourf`` only: contour levels of the range.
     kwargs : mapping, optional

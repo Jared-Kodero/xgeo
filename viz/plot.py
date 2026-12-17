@@ -7,7 +7,7 @@ re-exports the public API.
 from __future__ import annotations
 
 from .animate import Animate, animate
-from .animate3d import Animate3D, animate3d
+from .animate3d import animate3d
 from .colorbar import colorbar, resolve_cmap_params
 from .draw import Field, create_figure
 from .geoplot import GeoPlot, geoplot
@@ -32,7 +32,6 @@ from .theme import MapTheme, Theme, get_options, set_options, set_preview_qualit
 
 __all__ = [
     "Animate",
-    "Animate3D",
     "ColorbarStyle",
     "ContourLabels",
     "Field",

@@ -60,7 +60,9 @@ Documentation = "https://github.com/Jared-Kodero/xgeo#readme"
 regrid = ["xesmf"]
 # GRIB helpers are imported lazily and need the ecCodes bindings.
 grib = ["cfgrib", "eccodes"]
-dev = ["typing_extensions", "build", "twine", "pytest", "ruff"]
+# plot3d and animate3d import pyvista on first use.
+viz3d = ["pyvista"]
+dev = ["typing_extensions", "build", "twine", "pytest", "cdsapi", "pyvista", "ruff"]
 
 [tool.setuptools]
 # This repository's root *is* the "xgeo" package: __init__.py sits

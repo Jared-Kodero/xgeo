@@ -9,9 +9,8 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from scipy import stats
-
 import xarray as xr
+from scipy import stats
 
 __all__ = [
     "corr",
@@ -53,7 +52,7 @@ def _mktrend_test(array: np.ndarray, scale: float = 1) -> np.ndarray:
         ]
 
         return np.array(stats)
-    except Exception:
+    except Exception:  # noqa: BLE001
         return nan_array
 
 

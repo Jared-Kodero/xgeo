@@ -243,7 +243,9 @@ class Animate:
             self.indices = [int(index) for index in indices]
         if outfile is None:
             self.outfile = (
-                tmp / "animations" / f"{datetime.now().strftime('%Y%m%dT%H%M%S')}.mp4"
+                tmp
+                / "animations"
+                / f"{datetime.now().astimezone().strftime('%Y%m%dT%H%M%S')}.mp4"
             )
             self.user_outfile = False
         else:

@@ -49,7 +49,7 @@ def interactive_backend(interactive: bool) -> None:
         if interactive:
             try:
                 matplotlib.use("module://ipympl.backend_nbagg")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 matplotlib.use("nbagg")  # fallback
             mpl_backend_changed = True
         else:

@@ -1,5 +1,6 @@
 """PyVista volume rendering of a gridded 3D field in an xarray object."""
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +42,9 @@ def transfer_function(
         unit = (values[inside] - lo) / (hi - lo)
         colors[inside] = plt.get_cmap(t.cmap)(unit)
         strength = 1 - unit if hi <= 0 else unit
-        opacity[inside] = 255 * (t.opacity or 1) * strength ** (t.gamma or 1)
+        opacity[inside] = (
+            255 * (1 if t.opacity is None else t.opacity) * strength ** (t.gamma or 1)
+        )
     return ListedColormap(colors), opacity
 
 
@@ -62,6 +65,7 @@ def plot3d(
     geographic: bool = True,
     title: str = "",
     size: tuple[int, int] = (1500, 1150),
+    display_inline: bool = True,
 ) -> Path:
     """Volume render a 3D field with PyVista and save it as a PNG.
 
@@ -92,6 +96,8 @@ def plot3d(
     geographic : bool
         x and y are longitude and latitude in degrees: scale the box by
         cos(latitude) and draw coastlines.
+    display_inline : bool
+        Show the image when running in Jupyter.
 
     Returns
     -------
@@ -290,4 +296,8 @@ def plot3d(
     pl.camera.view_angle = 27 / zoom
     pl.screenshot(outfile)
     pl.close()
+    if display_inline and "ipykernel" in sys.modules:
+        from IPython.display import Image, display
+
+        display(Image(filename=outfile))
     return Path(outfile)

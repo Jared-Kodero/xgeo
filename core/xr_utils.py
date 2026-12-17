@@ -106,7 +106,7 @@ def add_cyclic_point(
         raise ValueError("Expected a DataArray or single-variable Dataset.")
 
     if isinstance(obj, xr.Dataset):
-        obj = list(obj.data_vars.values())[0]
+        obj = next(iter(obj.data_vars.values()))
         dataset = True
 
     if lon not in obj.dims:

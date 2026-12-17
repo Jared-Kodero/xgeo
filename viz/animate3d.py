@@ -69,6 +69,7 @@ def animate3d(
                 title=fmt_anim_title(title, dim, n, data[dim][n].values, total, False)[
                     "label"
                 ],
+                display_inline=False,
                 **kwargs,
             )
             for n in range(total)

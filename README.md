@@ -30,7 +30,7 @@ import xgeo as xg
 t2m = xr.open_dataset("climate.nc")["t2m"]
 
 t2m.xgeo.geoplot(method="contourf", cmap=xg.cmaps.temp_div(), levels=21)
-t2m.xgeo.geoplot(col="time", col_wrap=3)      # facets
+t2m.xgeo.geoplot(col="time", col_wrap=3)  # facets
 t2m.xgeo.animate(dim="time")
 ```
 
@@ -69,7 +69,7 @@ t2m.xgeo.geoplot(
 ### Standing options
 
 ```python
-xg.plot.set_options(map_theme="ncl")                  # until changed
+xg.plot.set_options(map_theme="ncl")  # until changed
 with xg.plot.set_options(map_theme="gmt", rc={"font.family": "serif"}):
     xg.plot.geoplot(t2m)
 xg.plot.get_options()
@@ -87,7 +87,9 @@ xg.plot.get_options()
 
 ```python
 plot = t2m.xgeo.geoplot(method="pcolormesh")
-plot.add.contour(t2m, levels=5, clabel=xg.plot.ContourLabels(fmt="%.0f")).add.grid_boundary()
+plot.add.contour(
+    t2m, levels=5, clabel=xg.plot.ContourLabels(fmt="%.0f")
+).add.grid_boundary()
 ```
 
 Available: `plot`, `pcolormesh`, `contourf`, `contour`, `imshow`, `scatter`, `quiver`, `significance`, `colorbar`, `grid_boundary`.
@@ -118,7 +120,7 @@ The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`
 
 ### 3D plots
 
-`xg.plot.plot3d` volume renders a field with PyVista and saves a PNG; `xg.plot.animate3d` renders one frame per time step and saves an MP4 (needs `ffmpeg`). Install with `pip install pyvista`; a headless Linux node also needs Xvfb or OSMesa.
+`xg.plot.plot3d` volume renders a field with PyVista and saves a PNG; `xg.plot.animate3d` renders one frame per time step and saves an MP4 (needs `ffmpeg`). Install with `pip install pyvista`; a headless Linux node needs EGL or OSMesa, no display.
 
 ```python
 mapping = {"x": "lon", "y": "lat", "z": "level", "c": "w", "u": "u", "v": "v"}
@@ -135,23 +137,28 @@ xg.plot.plot3d(ds.isel(time=0), mapping, "storm.png", view=(27, -62), **style)
 xg.plot.animate3d(ds, mapping, "storm.mp4", spin=60, **style)
 ```
 
-`view` is (elevation, azimuth) in degrees and `spin` is the total rotation over the animation. Use `geographic=False` when x and y are not longitude and latitude.
+`view` is (elevation, azimuth) in degrees and `spin` is the total rotation over the animation. Set `opacity` (0 to 1) on each `Threshold` to see through that range or hide it. `plot3d` displays the image inline in Jupyter. Use `geographic=False` when x and y are not longitude and latitude.
 
 ### Tests
 
-The viz tests download a small ERA5 subset once, with credentials from `~/.cdsapirc`, and cache it in `~/.cache/xgeo-tests`.
+The tests are plain Python scripts and run headless. ERA5 is downloaded with your `~/.cdsapirc` to the system temp directory and reused.
 
 ```bash
 pip install -e ".[dev]"
-pytest tests                  # headless Linux: xvfb-run -a pytest tests
+python tests/test_plot3d.py
+python tests/test_geoplot.py
+python tests/test_animate.py
+python tests/test_style.py
 ```
 
 ## Geospatial and statistical tools
 
 ```python
 ds.xgeo.regrid(target_grid, method="bilinear")
-ds.xgeo.regrid(1.0, method="conservative")               # 1 degree grid
-ds_2d.xgeo.regrid(0.25, lat="lat", lon="lon", lat_b="lat_b", lon_b="lon_b")   # curvilinear
+ds.xgeo.regrid(1.0, method="conservative")  # 1 degree grid
+ds_2d.xgeo.regrid(
+    0.25, lat="lat", lon="lon", lat_b="lat_b", lon_b="lon_b"
+)  # curvilinear
 ds.xgeo.wrap_lon(convention="-180/180")
 ds.xgeo.add_local_solar_time()
 ds["t2m"].xgeo.trends(dim="time")

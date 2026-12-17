@@ -62,7 +62,7 @@ regrid = ["xesmf"]
 grib = ["cfgrib", "eccodes"]
 # plot3d and animate3d import pyvista on first use.
 viz3d = ["pyvista"]
-dev = ["typing_extensions", "build", "twine", "pytest", "cdsapi", "pyvista", "ruff"]
+dev = ["typing_extensions", "build", "twine", "cdsapi", "pyvista", "ruff"]
 
 [tool.setuptools]
 # This repository's root *is* the "xgeo" package: __init__.py sits

@@ -131,7 +131,7 @@ def __dir__() -> list[str]:
 
 try:
     fix_xarray()
-except Exception:
+except Exception:  # noqa: BLE001
     ...
 
 apply_widget_css()

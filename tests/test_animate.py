@@ -1,12 +1,15 @@
-import shutil
+"""Run with: python tests/test_animate.py"""
+
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-import pytest
-import xarray as xr
+import matplotlib
+
+matplotlib.use("Agg")
+
 import xgeo as xg
-
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+from era5 import load
 
 
 def frame_count(path: Path) -> int:
@@ -28,20 +31,21 @@ def frame_count(path: Path) -> int:
     return int(out.decode().strip().rstrip(","))
 
 
-def test_all_frames(t850: xr.DataArray, tmp_path) -> None:
-    anim = xg.plot.animate(
-        t850, outfile=tmp_path / "t.mp4", dpi=50, parallel=False, display_inline=False
-    )
-    assert frame_count(anim.outfile) == t850.sizes["time"]
+def main() -> None:
+    t850 = load().t.sel(level=850)
+    with TemporaryDirectory() as tmp:
+        for indices, expected in ((None, t850.sizes["time"]), ([0, 2], 2)):
+            anim = xg.plot.animate(
+                t850,
+                indices=indices,
+                outfile=Path(tmp) / "t.mp4",
+                dpi=50,
+                parallel=False,
+                display_inline=False,
+            )
+            assert frame_count(anim.outfile) == expected
+            print(f"PASS animate indices={indices}")
 
 
-def test_indices(t850: xr.DataArray, tmp_path) -> None:
-    anim = xg.plot.animate(
-        t850,
-        indices=[0, 2],
-        outfile=tmp_path / "t.mp4",
-        dpi=50,
-        parallel=False,
-        display_inline=False,
-    )
-    assert frame_count(anim.outfile) == 2
+if __name__ == "__main__":
+    main()

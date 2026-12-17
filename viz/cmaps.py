@@ -583,7 +583,7 @@ def _src_checksum() -> str:
     h.update(",".join(list(_registry().keys())).encode("utf-8"))
     try:
         h.update(Path(__file__).read_bytes())
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     return h.hexdigest()
 

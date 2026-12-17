@@ -2,6 +2,7 @@
 
 import re
 import sys
+from copy import copy
 from pathlib import Path
 from typing import Any
 
@@ -9,18 +10,21 @@ import cartopy.feature as cfeature
 import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
-from matplotlib.colors import ListedColormap
+from matplotlib.colors import ListedColormap, Normalize, TwoSlopeNorm
 from matplotlib.font_manager import findfont
 from matplotlib.ticker import MaxNLocator
 from shapely import box, get_coordinates, get_parts
 
-from .options import Threshold
+from ..core.xr_utils import wrap_lon
+from .colorbar import make_scalar_formatter
+from .options import MapFeatures, Threshold
+from .overlays import VectorField, normalize_subsample
 
 
-def axis_label(array: xr.DataArray, name: str) -> str:
+def axis_label(array: xr.DataArray, name: str, units: str | None = None) -> str:
     """Long name (or name) of a variable, with its units."""
     text = array.attrs.get("long_name", name)
-    units = array.attrs.get("units")
+    units = units or array.attrs.get("units")
     return f"{text} ({pretty_units(units)})" if units else text
 
 
@@ -28,6 +32,37 @@ def pretty_units(units: str) -> str:
     """Units with ``**-1`` style exponents as superscripts."""
     digits = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
     return re.sub(r"\*\*(-?\d+)", lambda m: m[1].translate(digits), units)
+
+
+def magnitude_label(u: xr.DataArray, v: xr.DataArray, units: str | None = None) -> str:
+    """Label of the magnitude of (u, v), from their long_name and units."""
+    first, second = (a.attrs.get("long_name", "") for a in (u, v))
+    if first and first == second:
+        text = first
+    else:
+        shared = [
+            w
+            for w in first.split()
+            if w in second.split() and w not in ("component", "of")
+        ]
+        text = " ".join([*shared, "magnitude"])
+    units = units or u.attrs.get("units")
+    return f"{text} ({pretty_units(units)})" if units else text
+
+
+def scalar_bar_format(
+    clim: tuple[float, float], n_labels: int
+) -> tuple[float, str, str]:
+    """Display factor, label format and title suffix, as on a geoplot colorbar."""
+    ticks = np.linspace(*clim, n_labels)
+    formatter = make_scalar_formatter((-3, 3), use_math_text=False, use_offset=False)
+    formatter.create_dummy_axis()
+    formatter.axis.set_view_interval(*clim)
+    formatter.set_locs(ticks)
+    decimals = max(len(formatter(t).partition(".")[2]) for t in ticks)
+    exponent = int(formatter.get_offset().replace("\N{MINUS SIGN}", "-")[2:] or 0)
+    suffix = f" [{pretty_units(f'×10**{exponent}')}]" if exponent else ""
+    return 10.0**-exponent, f"{{:.{decimals}f}}", suffix
 
 
 def get_variable(data: xr.DataArray | xr.Dataset, name: str) -> xr.DataArray:
@@ -48,7 +83,15 @@ def transfer_function(
         hi = clim[1] if t.hi is None else t.hi
         inside = (values >= lo) & (values <= hi)
         unit = (values[inside] - lo) / (hi - lo)
-        colors[inside] = plt.get_cmap(t.cmap)(unit)
+        vmin = lo if t.vmin is None else t.vmin
+        vmax = hi if t.vmax is None else t.vmax
+        if t.norm is not None:
+            norm = copy(t.norm)
+        elif t.center is not None:
+            norm = TwoSlopeNorm(t.center, vmin, vmax)
+        else:
+            norm = Normalize(vmin, vmax)
+        colors[inside] = plt.get_cmap(t.cmap)(norm(values[inside]))
         strength = 1 - unit if hi <= 0 else unit
         opacity[inside] = (
             255 * (1 if t.opacity is None else t.opacity) * strength ** (t.gamma or 1)
@@ -63,14 +106,14 @@ def plot3d(
     *,
     threshold: list[Threshold],
     clim: tuple[float, float],
-    wind_levels: tuple[float, ...] = (),
-    wind_stride: int = 4,
-    wind_clim: tuple[float, float] = (0, 60),
-    wind_cmap: str = "viridis",
+    units: str | None = None,
+    colorbar_label: str | None = None,
+    quiver: VectorField | tuple[xr.DataArray, xr.DataArray] | None = None,
     view: tuple[float, float] = (27, -62),
     zoom: float = 1.0,
     invert_z: bool | None = None,
     geographic: bool = True,
+    features: MapFeatures | None = None,
     title: str = "",
     size: tuple[int, int] = (1500, 1150),
     dpi: int = 300,
@@ -81,10 +124,9 @@ def plot3d(
     Parameters
     ----------
     data : xarray.DataArray or xarray.Dataset
-        One time step. Needs a Dataset when wind is drawn.
+        One time step.
     mapping : dict
-        Names of the 1D "x", "y", "z" dimensions and the 3D field "c", plus
-        "u" and "v" when ``wind_levels`` is given.
+        Names of the 1D "x", "y", "z" dimensions and the 3D field "c".
     outfile : str or Path
         Output PNG.
     threshold : list of Threshold
@@ -92,10 +134,17 @@ def plot3d(
         Values outside all ranges are transparent.
     clim : (float, float)
         Color limits of "c".
-    wind_levels : tuple of float
-        z levels on which to draw horizontal wind arrows. Empty draws none.
-    wind_stride, wind_clim, wind_cmap
-        Arrow spacing in grid points, and the speed limits and colormap.
+    units : str, optional
+        Units of "c" in the colorbar label. Taken from its attributes when omitted.
+    colorbar_label : str, optional
+        Explicit colorbar label. Built from the ``long_name`` and units of "c"
+        when omitted.
+    quiver : VectorField or (u, v) tuple, optional
+        Horizontal arrows, passed like ``vectors`` in :func:`geoplot`. Arrows
+        are drawn on every z level present in u and v. ``subsample``, ``cmap``,
+        ``vmin``, ``vmax`` and ``key_units`` of a :class:`VectorField` are used.
+        The colorbar label comes from the ``long_name`` and ``units`` of u and
+        v; ``key_units`` overrides the units.
     view : (float, float)
         Camera elevation and azimuth in degrees.
     zoom : float
@@ -104,7 +153,12 @@ def plot3d(
         By default True when z has positive="down" or pressure units.
     geographic : bool
         x and y are longitude and latitude in degrees: scale the box by
-        cos(latitude) and draw coastlines.
+        cos(latitude) and draw coastlines. Longitudes in 0 to 360 are wrapped
+        to -180 to 180, unless the domain crosses the dateline.
+    features : MapFeatures, optional
+        Coastlines, states, borders, lakes and rivers, their resolution, colors
+        and line widths, as in :func:`geoplot`. By default coastlines and states
+        are drawn in gray at 50m. Fills and line styles do not apply.
     dpi : int
         Resolution. ``size`` is in pixels at 300 dpi and scales with it.
     display_inline : bool
@@ -126,6 +180,15 @@ def plot3d(
             "units", ""
         ).lower() in ("pa", "hpa", "mb", "mbar", "millibars")
     dims = [mapping[k] for k in "xyz"]
+    arrows_of = VectorField.coerce(quiver)
+    u, v = (None, None) if arrows_of is None else (arrows_of.u, arrows_of.v)
+    lon = c[dims[0]].values
+    wrapped = (lon + 180) % 360 - 180
+    # Wrapping a domain that crosses the dateline would split it across the globe.
+    if geographic and lon.max() > 180 and np.ptp(wrapped) <= np.ptp(lon):
+        c = wrap_lon(c, lon=dims[0])
+        if arrows_of is not None:
+            u, v = (wrap_lon(a, lon=dims[0]) for a in (u, v))
     c = c.sortby(dims).transpose(*dims)
     lims = [(float(c[d].min()), float(c[d].max())) for d in dims]
     fine = c.interp(
@@ -152,7 +215,8 @@ def plot3d(
     grid = pv.ImageData(
         dimensions=fine.shape, spacing=size_box / (np.array(fine.shape) - 1)
     )
-    grid["c"] = fine.fillna(0).values.ravel(order="F")
+    factor, fmt, suffix = scalar_bar_format(clim, 5)
+    grid["c"] = factor * fine.fillna(0).values.ravel(order="F")
 
     pl = pv.Plotter(off_screen=True, window_size=size, lighting="three lights")
     pl.set_background("white")
@@ -160,7 +224,7 @@ def plot3d(
     volume = pl.add_volume(
         grid,
         cmap=cmap,
-        clim=clim,
+        clim=(factor * clim[0], factor * clim[1]),
         opacity=opacity,
         opacity_unit_distance=0.028,
         shade=True,
@@ -168,7 +232,7 @@ def plot3d(
         diffuse=0.75,
         specular=0.25,
         scalar_bar_args={
-            "title": f"{axis_label(c, mapping['c'])}\n",
+            "title": f"{colorbar_label or axis_label(c, mapping['c'], units)}{suffix}\n",
             "vertical": False,
             "position_x": 0.02,
             "position_y": 0.015,
@@ -176,7 +240,7 @@ def plot3d(
             "height": 0.085,
             "color": "#222222",
             "n_labels": 5,
-            "fmt": "{:.1f}",
+            "fmt": fmt,
             "title_font_size": round(16 * scale),
             "label_font_size": round(15 * scale),
         },
@@ -202,32 +266,85 @@ def plot3d(
             plane.extract_all_edges(), color="#e2e2e2", line_width=scale, lighting=False
         )
     if geographic:
-        for feature in (cfeature.COASTLINE, cfeature.STATES):
-            clip = box(x0, y0, x1, y1)
-            for geom in feature.with_scale("50m").geometries():
+        gray = "#7a7a7a"
+        style = MapFeatures(
+            coastlines=True,
+            states=True,
+            borders=False,
+            lakes=False,
+            rivers=False,
+            resolution="50m",
+            coastline_color=gray,
+            boundary_color=gray,
+            water_color=gray,
+        ).over(features)
+        get = style.get
+        layers = [
+            (
+                get("coastlines"),
+                cfeature.COASTLINE,
+                get("coastline_color"),
+                get("coastline_linewidth"),
+                get("coastline_alpha"),
+            ),
+            *(
+                (
+                    get(kind),
+                    feature,
+                    get(f"{kind}_color") or get("boundary_color"),
+                    get(f"{kind}_linewidth") or get("boundary_linewidth"),
+                    get(f"{kind}_alpha"),
+                )
+                for kind, feature in (
+                    ("states", cfeature.STATES),
+                    ("borders", cfeature.BORDERS),
+                )
+            ),
+            *(
+                (get(kind), feature, get("water_color"), get(f"{kind}_linewidth"), None)
+                for kind, feature in (
+                    ("lakes", cfeature.LAKES),
+                    ("rivers", cfeature.RIVERS),
+                )
+            ),
+        ]
+        for show, feature, color, width, alpha in layers:
+            if not show:
+                continue
+            for geom in feature.with_scale(get("resolution") or "50m").geometries():
                 for part in get_parts(
                     geom.boundary if "Polygon" in geom.geom_type else geom
                 ):
-                    for line in get_parts(part.intersection(clip)):
-                        xy = get_coordinates(line)
-                        if len(xy) > 1:
-                            pts = place(xy[:, 0], xy[:, 1], z1 if invert_z else z0)
-                            pts[:, 2] = 0.003
-                            pl.add_mesh(
-                                pv.lines_from_points(pts),
-                                color="#7a7a7a",
-                                line_width=scale,
-                                lighting=False,
-                            )
+                    # The second copy covers domains that extend past the dateline.
+                    for shift in (0, 360):
+                        clip = box(x0 - shift, y0, x1 - shift, y1)
+                        for line in get_parts(part.intersection(clip)):
+                            xy = get_coordinates(line)
+                            if len(xy) > 1:
+                                pts = place(
+                                    xy[:, 0] + shift, xy[:, 1], z1 if invert_z else z0
+                                )
+                                pts[:, 2] = 0.003
+                                pl.add_mesh(
+                                    pv.lines_from_points(pts),
+                                    color=color,
+                                    opacity=1 if alpha is None else alpha,
+                                    line_width=(width or 1) * scale,
+                                    lighting=False,
+                                )
 
-    if wind_levels:
-        u, v = (get_variable(data, mapping[k]) for k in "uv")
-        step = slice(None, None, wind_stride)
-        sample = xr.Dataset({"u": u, "v": v}).sel({dims[2]: list(wind_levels)})
-        flat = sample.isel({dims[0]: step, dims[1]: step}).stack(point=dims)
+    if arrows_of is not None:
+        u, v = (a if dims[2] in a.dims else a.expand_dims(dims[2]) for a in (u, v))
+        x_step, y_step = normalize_subsample(arrows_of.subsample)
+        sample = xr.Dataset({"u": u, "v": v}).isel(
+            {dims[0]: slice(None, None, x_step), dims[1]: slice(None, None, y_step)}
+        )
+        flat = sample.stack(point=dims)
         px, py, pz = (flat[d].values for d in dims)
         uu, vv = flat.u.values, flat.v.values
-        speed = np.hypot(uu, vv)
+        magnitude = np.hypot(uu, vv)
+        vmin = 0.0 if arrows_of.vmin is None else arrows_of.vmin
+        vmax = float(np.hypot(u, v).max()) if arrows_of.vmax is None else arrows_of.vmax
         direction = np.column_stack(
             [
                 uu / ((x1 - x0) * (np.cos(np.radians(py)) if geographic else 1)) * X,
@@ -238,22 +355,22 @@ def plot3d(
         direction /= np.linalg.norm(direction, axis=1, keepdims=True).clip(1e-12)
         cloud = pv.PolyData(place(px, py, pz))
         cloud["direction"] = direction
-        cloud["length"] = 0.085 * speed / wind_clim[1]
-        cloud["speed"] = speed
+        cloud["length"] = 0.085 * magnitude / vmax
+        factor, fmt, suffix = scalar_bar_format((vmin, vmax), 4)
+        cloud["magnitude"] = factor * magnitude
         arrows = cloud.glyph(
             orient="direction",
             scale="length",
             geom=pv.Arrow(tip_length=0.38, tip_radius=0.17, shaft_radius=0.055),
         )
-        units = u.attrs.get("units", "m/s")
         pl.add_mesh(
             arrows,
-            scalars="speed",
-            cmap=wind_cmap,
-            clim=wind_clim,
+            scalars="magnitude",
+            cmap=arrows_of.cmap or "viridis",
+            clim=(factor * vmin, factor * vmax),
             lighting=False,
             scalar_bar_args={
-                "title": f"wind speed ({pretty_units(units)})\n",
+                "title": f"{magnitude_label(u, v, arrows_of.key_units)}{suffix}\n",
                 "vertical": False,
                 "position_x": 0.02,
                 "position_y": 0.13,
@@ -261,7 +378,7 @@ def plot3d(
                 "height": 0.085,
                 "color": "#222222",
                 "n_labels": 4,
-                "fmt": "{:.0f}",
+                "fmt": fmt,
                 "title_font_size": round(16 * scale),
                 "label_font_size": round(15 * scale),
             },

@@ -123,21 +123,23 @@ The default sun is at azimuth 315 and altitude 45 degrees. With `spacing="auto"`
 `xg.plot.plot3d` volume renders a field with PyVista and saves a PNG; `xg.plot.animate3d` renders one frame per time step and saves an MP4 (needs `ffmpeg`). Install with `pip install pyvista`; a headless Linux node needs EGL or OSMesa, no display.
 
 ```python
-mapping = {"x": "lon", "y": "lat", "z": "level", "c": "w", "u": "u", "v": "v"}
+mapping = {"x": "lon", "y": "lat", "z": "level", "c": "w"}
 style = dict(
     threshold=[
         xg.plot.Threshold("ascent", hi=-1.0, cmap="Reds_r", gamma=0.8),
         xg.plot.Threshold("descent", lo=0.7, cmap="Blues", opacity=0.55),
     ],
     clim=(-6, 3),
-    wind_levels=(850, 250),
-)
+uv = ds.sel(level=[850, 250])
+quiver = xg.plot.VectorField(uv.u, uv.v, subsample=4)
 
-xg.plot.plot3d(ds.isel(time=0), mapping, "storm.png", view=(27, -62), **style)
-xg.plot.animate3d(ds, mapping, "storm.mp4", spin=60, **style)
+xg.plot.plot3d(
+    ds.isel(time=0), mapping, "storm.png", quiver=quiver.isel(time=0), **style
+)
+xg.plot.animate3d(ds, mapping, "storm.mp4", quiver=quiver, **style)
 ```
 
-`view` is (elevation, azimuth) in degrees and `spin` is the total rotation over the animation. Set `opacity` (0 to 1) on each `Threshold` to see through that range or hide it. `plot3d` displays the image inline in Jupyter. Use `geographic=False` when x and y are not longitude and latitude.
+`quiver` takes `(u, v)` or a `VectorField`, as `vectors` does in `geoplot`; arrows are drawn on the levels present in `u` and `v`, and the colorbar label comes from their `long_name` and `units` (`key_units` overrides). The label of `c` also comes from its attributes, unless `units` or `colorbar_label` is passed. `view` is (elevation, azimuth) in degrees and `spin` is the total rotation over the animation. Set `opacity` (0 to 1) on each `Threshold` to see through that range or hide it. `plot3d` displays the image inline in Jupyter. Map lines take the same `features=xg.plot.MapFeatures(...)` as `geoplot`, and 0 to 360 longitudes are wrapped automatically. Use `geographic=False` when x and y are not longitude and latitude.
 
 ### Tests
 

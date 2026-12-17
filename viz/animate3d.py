@@ -1,15 +1,18 @@
 """MP4 animation of :func:`~xgeo.viz.plot3d.plot3d` frames."""
 
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 import dask
+import numpy as np
 import xarray as xr
 from dask.diagnostics import ProgressBar
 
 from ..core.climtools import nproc
 from .animate import encode_video, fmt_anim_title
+from .overlays import VectorField
 from .plot3d import plot3d
 
 
@@ -23,6 +26,7 @@ def animate3d(
     spin: float = 0.0,
     fps: int = 4,
     title: str = "",
+    quiver: VectorField | tuple[xr.DataArray, xr.DataArray] | None = None,
     parallel: bool = True,
     display_inline: bool = True,
     **kwargs: Any,
@@ -45,6 +49,9 @@ def animate3d(
         Frames per second.
     title : str
         Printed above the value of ``dim`` on every frame.
+    quiver : VectorField or (u, v) tuple, optional
+        As in :func:`plot3d`, with u and v containing ``dim``. Unless ``vmax``
+        is set, the magnitude limit spans the whole animation.
     parallel : bool
         Render frames in parallel processes.
     display_inline : bool
@@ -58,6 +65,9 @@ def animate3d(
         The saved MP4.
     """
     total = data.sizes[dim]
+    vectors = VectorField.coerce(quiver)
+    if vectors is not None and vectors.vmax is None:
+        vectors = replace(vectors, vmax=float(np.hypot(vectors.u, vectors.v).max()))
     with TemporaryDirectory() as directory:
         frames = Path(directory)
         tasks = [
@@ -69,6 +79,7 @@ def animate3d(
                 title=fmt_anim_title(title, dim, n, data[dim][n].values, total, False)[
                     "label"
                 ],
+                quiver=None if vectors is None else vectors.isel(**{dim: n}),
                 display_inline=False,
                 **kwargs,
             )

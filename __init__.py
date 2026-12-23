@@ -67,6 +67,7 @@ from .core.climtools import (
 
 if TYPE_CHECKING:
     from .core import (
+        calc,
         climtools,
         grib_io,
         operator,
@@ -84,6 +85,7 @@ warnings.filterwarnings("always", module=r"xgeo\..*")
 __all__ = [
     "LockFile",
     "LockedLogger",
+    "calc",
     "climtools",
     "cmaps",
     "exclude_key",
@@ -131,7 +133,7 @@ def __dir__() -> list[str]:
 
 try:
     fix_xarray()
-except Exception:  # noqa: BLE001
+except Exception:
     ...
 
 apply_widget_css()

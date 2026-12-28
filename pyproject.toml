@@ -28,7 +28,7 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
 ]
 
-# MPI-distributed arrays and parallel I/O are packaged separately as xrmpi.
+# xgeo.core.mpi loads the system MPI at run time, so no MPI package is a dependency.
 # This package uses the ordinary NetCDF backend for serial xarray I/O.
 dependencies = [
     "numpy",

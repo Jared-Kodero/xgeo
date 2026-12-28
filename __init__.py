@@ -24,9 +24,9 @@ The top level holds only the light shared utilities: ``LockedLogger``,
 - ``operator``  The standard operators plus common transformations.
 - ``climtools`` Process utilities, including ``SharedMemoryObject``.
 
-Serial NetCDF output uses xarray's native ``to_netcdf`` method. Distributed
-arrays, MPI contexts, and parallel NetCDF output belong to the independent
-``xrmpi`` package.
+Serial NetCDF output uses xarray's native ``to_netcdf`` method. Message
+passing between MPI ranks is provided by ``xgeo.core.mpi``, which calls the
+system or container MPI library.
 
 Two access patterns are supported and are equivalent::
 

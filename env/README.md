@@ -1,6 +1,6 @@
 # Environment for an xgeo clone
 
-This directory contains the environment for users who clone `xgeo`. It is independent of the author's `.workspace` environment and of `xrmpi/env/`.
+This directory contains the environment for users who clone `xgeo`. It is independent of the author's `.workspace` environment.
 
 ## Create the environment
 
@@ -61,4 +61,10 @@ Conda is the provided route for the native regridding/GRIB stack and command-lin
 
 ## MPI workflows
 
-Distributed arrays and parallel NetCDF output are in the separate `xrmpi` package. Clone that package and follow its `env/env.md`; this serial `xgeo` environment does not rebuild an MPI stack.
+`xgeo.core.mpi` uses the MPI library of the host module or container. Do not add `mpi4py`, `openmpi` or `mpich` to this environment: conda would install its own MPI, which can shadow the system library. Verify with:
+
+```bash
+conda list -n xgeo '^(mpi|mpich|openmpi|mpi4py)$'
+```
+
+The module does not perform parallel NetCDF output.

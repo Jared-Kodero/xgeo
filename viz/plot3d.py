@@ -117,6 +117,7 @@ def plot3d(
     title: str = "",
     size: tuple[int, int] = (1500, 1150),
     dpi: int = 300,
+    spine_width: float = 3.0,
     display_inline: bool = True,
 ) -> Path:
     """Volume render a 3D field with PyVista and save it as a PNG.
@@ -161,6 +162,9 @@ def plot3d(
         are drawn in gray at 50m. Fills and line styles do not apply.
     dpi : int
         Resolution. ``size`` is in pixels at 300 dpi and scales with it.
+    spine_width : float
+        Line width of the three labelled axes, in pixels at 300 dpi. Tick marks and the
+        wall grid, which is drawn at the tick values, are thinner.
     display_inline : bool
         Show the image when running in Jupyter.
 
@@ -262,9 +266,6 @@ def plot3d(
             j_resolution=14,
         )
         pl.add_mesh(plane, color="#f4f4f4", lighting=False)
-        pl.add_mesh(
-            plane.extract_all_edges(), color="#e2e2e2", line_width=scale, lighting=False
-        )
     if geographic:
         gray = "#7a7a7a"
         style = MapFeatures(
@@ -416,12 +417,37 @@ def plot3d(
         [axis_label(a, mapping[k]) for k, a in zip("xyz", (x, y, z))],
         20,
     )
-    for a, b in [
-        ((0, 0, 0), (X, 0, 0)),
-        ((X, 0, 0), (X, Y, 0)),
-        ((X, Y, 0), (X, Y, Z)),
-    ]:
-        pl.add_mesh(pv.Line(a, b), color="#333333", line_width=scale, lighting=False)
+    top = z0 if invert_z else z1
+    grid_lines = [
+        *((place(v, y0, bottom)[0], place(v, y1, bottom)[0]) for v in tx),
+        *((place(x0, v, bottom)[0], place(x1, v, bottom)[0]) for v in ty),
+        *((place(v, y1, bottom)[0], place(v, y1, top)[0]) for v in tx),
+        *((place(x0, y1, v)[0], place(x1, y1, v)[0]) for v in tz),
+        *((place(x0, v, bottom)[0], place(x0, v, top)[0]) for v in ty),
+        *((place(x0, y0, v)[0], place(x0, y1, v)[0]) for v in tz),
+    ]
+    tick_marks = [
+        *(
+            (place(v, y0, bottom)[0], place(v, y0, bottom)[0] + [0, -0.03, 0])
+            for v in tx
+        ),
+        *(
+            (place(x1, v, bottom)[0], place(x1, v, bottom)[0] + [0.03, 0, 0])
+            for v in ty
+        ),
+        *((place(x1, y1, v)[0], place(x1, y1, v)[0] + [0.03, 0, 0]) for v in tz),
+    ]
+    for lines, color, width in (
+        (grid_lines, "#dcdcdc", scale),
+        (tick_marks, "#333333", 1.5 * scale),
+        (
+            [((0, 0, 0), (X, 0, 0)), ((X, 0, 0), (X, Y, 0)), ((X, Y, 0), (X, Y, Z))],
+            "#333333",
+            spine_width * scale,
+        ),
+    ):
+        for a, b in lines:
+            pl.add_mesh(pv.Line(a, b), color=color, line_width=width, lighting=False)
     pl.add_text(
         title,
         position="upper_edge",

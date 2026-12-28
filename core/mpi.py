@@ -341,6 +341,9 @@ class _MPI:
         self.exscan = large("Exscan", *reduction, handle)
 
         if not _flag(lib.MPI_Initialized):
+            # With argument checks off, as some Open MPI installs set them, invalid
+            # arguments segfault instead of returning an error.
+            os.environ["OMPI_MCA_mpi_param_check"] = "1"
             # MPICH's shared-memory collectives spin when ranks outnumber cores.
             if int(os.getenv("MPI_LOCALNRANKS", "1")) > (os.cpu_count() or 1):
                 os.environ.setdefault(

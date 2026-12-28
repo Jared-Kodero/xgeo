@@ -32,11 +32,9 @@ from functools import cache, cached_property, lru_cache, reduce
 from itertools import accumulate, pairwise
 from operator import add, and_, index, mul, or_, xor
 from pathlib import Path
-from runpy import run_module, run_path
 from shutil import which
 from threading import get_ident, main_thread
 from time import perf_counter
-from types import FunctionType
 from typing import Any, Final, Literal, cast
 
 # Collective identifiers that ranks compare unless MPI_CHECK=0.
@@ -1076,36 +1074,3 @@ def __getattr__(name: str) -> int:
     if name in _CLASSES:
         return _mpi().classes[name]
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def main() -> None:
-    """Run "script.py", "-m module", "-c code" or "-" and abort all ranks on failure."""
-    del sys.argv[0]
-    if not sys.argv or (sys.argv[0] in ("-m", "-c") and len(sys.argv) < 2):
-        sys.exit(
-            "usage: python -m xgeo.core.mpi (script.py | -m module | -c code | -) [arg ...]"
-        )
-    try:
-        if sys.argv[0] == "-m":
-            del sys.argv[0]
-            run_module(sys.argv[0], run_name="__main__", alter_sys=True)
-        elif sys.argv[0] in ("-c", "-"):
-            source = sys.argv.pop(1) if sys.argv[0] == "-c" else sys.stdin.read()
-            # Calling the code object runs it as a module body.
-            FunctionType(
-                compile(source, "<string>", "exec"), {"__name__": "__main__"}
-            )()
-        else:
-            sys.path[0] = str(Path(sys.argv[0]).resolve().parent)
-            run_path(sys.argv[0], run_name="__main__")
-    except SystemExit as exc:
-        if _runtime.cache_info().currsize:
-            _runtime().status = exc.code
-        raise
-
-
-if __name__ == "__main__":
-    # The script imports xgeo.core.mpi, not this __main__ copy.
-    from xgeo.core import mpi
-
-    mpi.main()

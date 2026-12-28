@@ -21,11 +21,12 @@ The top level holds only the light shared utilities: ``LockedLogger``,
   ``get_grib_codes``.
 - ``stats``     Trends, correlations, and difference-of-means testing.
 - ``preprocess``  Dataset-specific preprocessing (ERA5, IMERG, CMORPH, GPCP).
+- ``mpi``       MPI message passing with the system or container library.
 - ``operator``  The standard operators plus common transformations.
 - ``climtools`` Process utilities, including ``SharedMemoryObject``.
 
 Serial NetCDF output uses xarray's native ``to_netcdf`` method. Message
-passing between MPI ranks is provided by ``xgeo.core.mpi``, which calls the
+passing between MPI ranks is provided by ``xgeo.mpi``, which calls the
 system or container MPI library.
 
 Two access patterns are supported and are equivalent::
@@ -70,6 +71,7 @@ if TYPE_CHECKING:
         calc,
         climtools,
         grib_io,
+        mpi,
         operator,
         preprocess,
         stats,
@@ -91,6 +93,7 @@ __all__ = [
     "exclude_key",
     "grib_io",
     "locked_print",
+    "mpi",
     "nproc",
     "operator",
     "plot",
@@ -105,6 +108,7 @@ _LAZY_MODULES: dict[str, str] = {
     "climtools": ".core.climtools",
     "cmaps": ".viz.cmaps",
     "grib_io": ".core.grib_io",
+    "mpi": ".core.mpi",
     "operator": ".core.operator",
     "plot": ".viz.plot",
     "preprocess": ".core.preprocess",

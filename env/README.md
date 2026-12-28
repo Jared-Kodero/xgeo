@@ -61,7 +61,7 @@ Conda is the provided route for the native regridding/GRIB stack and command-lin
 
 ## MPI workflows
 
-`xgeo.core.mpi` uses the MPI library of the host module or container. Do not add `mpi4py`, `openmpi` or `mpich` to this environment: conda would install its own MPI, which can shadow the system library. Verify with:
+`xgeo.mpi` uses the MPI library of the host module or container. Do not add `mpi4py`, `openmpi` or `mpich` to this environment: conda would install its own MPI, which can shadow the system library. Verify with:
 
 ```bash
 conda list -n xgeo '^(mpi|mpich|openmpi|mpi4py)$'

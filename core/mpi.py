@@ -3,14 +3,14 @@
 Launch with the MPI installation matching MPI_LIB (optional library path).
 Without MPI_LIB, libraries beside mpiexec, mpirun or mpicc on PATH are tried first.
 An uncaught exception aborts the job. As with mpi4py, a failing exit on one
-rank can hang it unless the script runs as "python -m xgeo.core.mpi script.py".
+rank can hang it, so call COMM_WORLD.Abort to fail a job deliberately.
 Call from the main thread. All ranks must enter wrapper collectives in order.
 MPI errors raise Exception, a RuntimeError, as in mpi4py. Collectives first verify that ranks agree on their
 arguments. Set MPI_CHECK=0 on all ranks to skip that step. A missing rank or an
 unmatched blocking send can still hang the job.
 
 The interface follows mpi4py for the calls defined here, so that
-"from xgeo.core import mpi as MPI" replaces "from mpi4py import MPI".
+"from xgeo import mpi as MPI" replaces "from mpi4py import MPI".
 
 Use disjoint contiguous buffers. Except for reductions, transfers preserve
 raw bytes only. Agree on shape, dtype and byte order. Read-only inputs other

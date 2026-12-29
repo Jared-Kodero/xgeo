@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import shutil
-import sys
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -20,21 +19,13 @@ from IPython.display import clear_output
 from matplotlib import font_manager
 from matplotlib.axes import Axes
 
+from ..core.climtools import set_preview_quality
 from .options import ColorbarStyle, ContourLabels, Hillshade, MapFeatures, MapTicks
 
 mpl_default_backend = matplotlib.get_backend()
 
 
 mpl_backend_changed = False
-
-
-def set_preview_quality():
-    if "ipykernel" not in sys.modules:
-        return
-
-    import matplotlib_inline as plt_inline
-
-    plt_inline.backend_inline.set_matplotlib_formats("retina")
 
 
 def interactive_backend(interactive: bool) -> None:

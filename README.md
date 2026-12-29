@@ -1,14 +1,16 @@
 # xgeo
 
-Xarray tools for climate data: Cartopy maps, regridding, statistics, colormaps, preprocessing and memory-mapped storage. Everything is available through the `.xgeo` accessor. MPI message passing is available in `xgeo.mpi`.
+Xarray tools for climate data: Cartopy maps, regridding, statistics, colormaps, preprocessing and memory-mapped storage. Most features are available through the `.xgeo` accessor.
 
 ## Installation
 
-Requires Python 3.14 or newer.
+Requires Python 3.15 or newer.
 
 ```bash
 python -m pip install xgeo
 python -m pip install "xgeo[regrid]"   # adds xesmf
+python -m pip install "xgeo[calc]"     # adds metpy
+python -m pip install "xgeo[mpi]"      # adds mpi4py
 ```
 
 From a clone (the Conda spec also installs `ffmpeg` for animations and `xesmf`):
@@ -20,6 +22,13 @@ python -m pip install --no-deps -e .
 ```
 
 See [`env/README.md`](env/README.md) for updates and notebook kernels.
+
+## Lazy imports
+
+xgeo uses Python 3.15 lazy imports ([PEP 810](https://peps.python.org/pep-0810/)). `import xgeo` registers the `.xgeo` accessor, and submodules and the remaining heavy libraries load on first use. `cmocean` and `seaborn` load at import because they register colormaps.
+
+- The first call that needs a library pays its import time.
+- A missing dependency raises `ImportError` at first use, not at `import xgeo`.
 
 ## Plotting
 
@@ -151,6 +160,7 @@ python tests/test_plot3d.py
 python tests/test_geoplot.py
 python tests/test_animate.py
 python tests/test_style.py
+python tests/test_lazy.py
 ```
 
 ## Geospatial and statistical tools
@@ -178,43 +188,18 @@ xg.xnpy.save(ds, "run_001")
 ds = xg.xnpy.open_dataset("run_001")
 ```
 
-Serial NetCDF I/O uses Xarray directly (`ds.to_netcdf(...)`). For message passing between MPI ranks use `xgeo.mpi`, described below. It does not perform parallel I/O.
+Serial NetCDF I/O uses Xarray directly (`ds.to_netcdf(...)`).
 
 ## MPI
 
-`xgeo.mpi` calls the MPI library already provided by a host module or a container through `ctypes`. Nothing is compiled or installed, and `mpi4py` is not required. Load the module, or enter the container, and launch with its `mpiexec`, or with `srun` (`--mpi=pmix` for Open MPI, `--mpi=pmi2` for MPICH and MVAPICH):
+Use [mpi4py](https://mpi4py.readthedocs.io/) directly. Install it with pip, not conda, so that it uses the MPI of the loaded module or container. Its Linux wheels support the MPICH and Open MPI families.
 
-```python
-from xgeo import mpi as MPI
-
-comm = MPI.COMM_WORLD
-comm.Allreduce(local, total, op=MPI.SUM)
+```bash
+module load <mpi-module>
+mpiexec -n 4 python -m mpi4py script.py
 ```
 
-The interface follows `mpi4py` for the following:
-
-- Point-to-point: `Send`, `Recv`, `Sendrecv`, `Isend`, `Irecv`, `Probe`, `Iprobe` and their object forms.
-- Collectives: `Barrier`, `Bcast`, `Gather`, `Scatter`, `Allgather`, `Alltoall` and the vector forms, which take `[buffer, counts]` or `[buffer, (counts, displs)]`. Object forms cover `bcast`, `gather`, `allgather`, `scatter` and `alltoall`.
-- Reductions: `Reduce`, `Allreduce`, `Iallreduce`, `Scan`, `Exscan`, `reduce` and `allreduce` over integer, boolean, real and complex buffers, with `IN_PLACE`.
-- Communicators: `Split`, `Dup` and `Free`.
-- Errors: `MPI.Exception` with `Get_error_class` and the `MPI.ERR_*` constants.
-
-It differs from `mpi4py` as follows:
-
-- Datatypes are read from the buffer. `[buffer, datatype]` specifications, derived datatypes and `float16` reductions are not provided.
-- Operations such as `MPI.SUM` are strings, and user-defined operations are not provided.
-- Call MPI from the main thread only.
-- Buffers must be contiguous and must not overlap. Undersized receive buffers raise an error.
-- One-sided communication and parallel file I/O are not provided. Parallel NetCDF output through `netCDF4` requires `mpi4py`.
-- `datetime64` and `timedelta64` buffers are sent as `int64`. All ranks must use the same unit.
-
-The library is found beside `mpiexec`, `mpirun` or `mpicc` on `PATH`. Set `MPI_LIB` to the library path to override the search, for example when the conda environment contains its own MPI.
-
-Ranks check that they agree on each collective. Set `MPI_CHECK=0` on all ranks to skip this, which is faster and matches `mpi4py` behaviour.
-
-An uncaught exception aborts all ranks. As with `mpi4py`, `sys.exit` on one rank can leave the others waiting, so call `MPI.COMM_WORLD.Abort(code)` to fail a job deliberately.
-
-Size receive buffers exactly. As with `mpi4py`, a larger buffer is accepted, and its unused elements are not guaranteed to be preserved on every MPI library.
+`-m mpi4py` aborts all ranks if one raises an uncaught exception.
 
 ## Namespaces
 
@@ -227,7 +212,7 @@ Size receive buffers exactly. As with `mpi4py`, a larger buffer is accepted, and
 | `xgeo.xnpy` | memory-mapped storage (`save`, `open_dataset`, `open_dataframe`, `load_array`) |
 | `xgeo.preprocess` | ERA5, IMERG, CMORPH and GPCP preprocessing |
 | `xgeo.grib_io` | GRIB input and output |
-| `xgeo.mpi` | MPI message passing with the system or container library |
+| `xgeo.calc` | derived meteorological quantities (needs `metpy`) |
 | `xgeo.core.classify_precip` | convective and stratiform precipitation separation from `pr` and `max_refl` on a regular `lat`/`lon` grid (Steiner et al. 1995; Zhang et al. 2024); import directly, not lazily exported |
 
 Distributed under the [MIT License](LICENSE).

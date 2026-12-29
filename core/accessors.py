@@ -5,15 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import matplotlib.pyplot as plt
 import xarray as xr
+lazy import matplotlib.pyplot as plt
 
-from ..core import climtools, xnpy
-from ..core import climtools as xgeo_core_utils
-from ..core import preprocess as xgeo_core_preprocess
-from ..core import stats as xgeo_core_calc
-from ..viz import plot
-from . import xr_utils as xgeo_xarray_utils
+lazy from ..core import climtools, xnpy
+lazy from ..core import climtools as xgeo_core_utils
+lazy from ..core import preprocess as xgeo_core_preprocess
+lazy from ..core import stats as xgeo_core_calc
+lazy from ..viz import plot
+lazy from . import xr_utils as xgeo_xarray_utils
 
 if TYPE_CHECKING:
     from typing import Any, Literal

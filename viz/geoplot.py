@@ -38,7 +38,11 @@ from .options import (
     MapTicks,
 )
 from .overlays import Significance, VectorField, add_grid_boundary
-from .theme import enable_interactive_features, interactive_backend, resolve_options
+from .theme import (
+    enable_interactive_features,
+    interactive_backend,
+    resolve_options,
+)
 from .utils import norm_input, select_facet
 
 if TYPE_CHECKING:

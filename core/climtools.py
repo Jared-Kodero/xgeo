@@ -54,6 +54,15 @@ widget_css_applied = False
 fix_widget = True
 
 
+def set_preview_quality():
+    if "ipykernel" not in sys.modules:
+        return
+
+    import matplotlib_inline as plt_inline
+
+    plt_inline.backend_inline.set_matplotlib_formats("retina")
+
+
 def apply_widget_css() -> None:
     """Inject theme-aware styling for Jupyter and Matplotlib widgets."""
 

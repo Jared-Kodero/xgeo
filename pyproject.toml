@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Geospatial analysis, plotting, and climate-data tools for xarray."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 authors = [{ name = "Jared M Kodero" }]
 keywords = [
     "climate",
@@ -21,14 +21,13 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Atmospheric Science",
     "Topic :: Scientific/Engineering :: Visualization",
     "Environment :: Console",
     "Operating System :: POSIX :: Linux",
 ]
 
-# xgeo.core.mpi loads the system MPI at run time, so no MPI package is a dependency.
 # This package uses the ordinary NetCDF backend for serial xarray I/O.
 dependencies = [
     "numpy",
@@ -60,6 +59,10 @@ Documentation = "https://github.com/Jared-Kodero/xgeo#readme"
 regrid = ["xesmf"]
 # GRIB helpers are imported lazily and need the ecCodes bindings.
 grib = ["cfgrib", "eccodes"]
+# xgeo.calc needs MetPy.
+calc = ["metpy"]
+# MPI is used through mpi4py directly; xgeo does not wrap it.
+mpi = ["mpi4py"]
 # plot3d and animate3d import pyvista on first use.
 viz3d = ["pyvista"]
 dev = ["typing_extensions", "build", "twine", "cdsapi", "pyvista", "ruff"]

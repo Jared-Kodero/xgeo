@@ -28,7 +28,7 @@ from .overlays import (
     plot_significance,
 )
 from .plot3d import plot3d
-from .theme import MapTheme, Theme, get_options, set_options, set_preview_quality
+from .theme import MapTheme, Theme, get_options, set_options
 
 __all__ = [
     "Animate",
@@ -58,5 +58,3 @@ __all__ = [
     "resolve_cmap_params",
     "set_options",
 ]
-
-set_preview_quality()

@@ -35,7 +35,6 @@ __all__ = [
     "wrap_lon",
 ]
 
-xr.set_options(display_expand_attrs=False)
 
 script_dir = Path(__file__).resolve().parent
 
@@ -379,8 +378,6 @@ def grid_id(coords: xr.DataArray | xr.Dataset) -> str:
 
 
 from typing import Literal
-
-import xarray as xr
 
 
 def _grid_vertices(

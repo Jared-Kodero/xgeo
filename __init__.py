@@ -21,13 +21,11 @@ The top level holds only the light shared utilities: ``LockedLogger``,
   ``get_grib_codes``.
 - ``stats``     Trends, correlations, and difference-of-means testing.
 - ``preprocess``  Dataset-specific preprocessing (ERA5, IMERG, CMORPH, GPCP).
-- ``mpi``       MPI message passing with the system or container library.
+- ``calc``      Derived meteorological quantities (needs MetPy).
 - ``operator``  The standard operators plus common transformations.
 - ``climtools`` Process utilities, including ``SharedMemoryObject``.
 
-Serial NetCDF output uses xarray's native ``to_netcdf`` method. Message
-passing between MPI ranks is provided by ``xgeo.mpi``, which calls the
-system or container MPI library.
+Serial NetCDF output uses xarray's native ``to_netcdf`` method.
 
 Two access patterns are supported and are equivalent::
 
@@ -42,19 +40,19 @@ Importing the package registers the ``.xgeo`` accessor on
 kernel, applies the widget CSS fix and switches inline figures to retina
 resolution.
 
-Modules are imported on first attribute access through ``__getattr__``, so
-each implementation module loads when first used. Regridding requires
-``xesmf``, which is imported on first use. The rest of the package works
-without it.
+Submodules and heavy libraries are declared with ``lazy import`` (PEP 810), so
+each one loads on first use. A missing dependency therefore raises at first use.
+Regridding requires ``xesmf`` and ``calc`` requires ``metpy``.
 """
 
 from __future__ import annotations
 
 import warnings
-from importlib import import_module
-from typing import TYPE_CHECKING, Any
 
-import xarray  # noqa: F401  must load before core.climtools (circular import)
+import cf_xarray  # noqa: F401  registers the .cf accessor
+import cmocean  # noqa: F401  registers the cmo.* colormaps
+import seaborn  # noqa: F401  registers rocket, mako and the other seaborn colormaps
+import xarray  # must load before core.climtools (circular import)
 
 from .core.accessors import fix_xarray
 from .core.climtools import (
@@ -64,21 +62,19 @@ from .core.climtools import (
     exclude_key,
     locked_print,
     nproc,
+    set_preview_quality,
 )
-
-if TYPE_CHECKING:
-    from .core import (
-        calc,
-        climtools,
-        grib_io,
-        mpi,
-        operator,
-        preprocess,
-        stats,
-        xnpy,
-        xr_utils,
-    )
-    from .viz import cmaps, plot
+lazy from .core import (
+    calc,
+    climtools,
+    grib_io,
+    operator,
+    preprocess,
+    stats,
+    xnpy,
+    xr_utils,
+)
+lazy from .viz import cmaps, plot
 
 warnings.filterwarnings("ignore")
 warnings.filterwarnings("always", module=r"xgeo\..*")
@@ -93,7 +89,6 @@ __all__ = [
     "exclude_key",
     "grib_io",
     "locked_print",
-    "mpi",
     "nproc",
     "operator",
     "plot",
@@ -104,40 +99,11 @@ __all__ = [
 ]
 
 
-_LAZY_MODULES: dict[str, str] = {
-    "climtools": ".core.climtools",
-    "cmaps": ".viz.cmaps",
-    "grib_io": ".core.grib_io",
-    "mpi": ".core.mpi",
-    "operator": ".core.operator",
-    "plot": ".viz.plot",
-    "preprocess": ".core.preprocess",
-    "stats": ".core.stats",
-    "xnpy": ".core.xnpy",
-    "xr_utils": ".core.xr_utils",
-}
-
-
-def __getattr__(name: str) -> Any:
-    """Import a public submodule when it is first requested."""
-    try:
-        module_name = _LAZY_MODULES[name]
-    except KeyError:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
-
-    module = import_module(module_name, __name__)
-    globals()[name] = module
-    return module
-
-
-def __dir__() -> list[str]:
-    """Include lazily exported modules in interactive discovery."""
-    return sorted(set(globals()) | set(_LAZY_MODULES))
-
-
 try:
     fix_xarray()
 except Exception:
     ...
 
 apply_widget_css()
+set_preview_quality()
+xarray.set_options(display_expand_attrs=False)
